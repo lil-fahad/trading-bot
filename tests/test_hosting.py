@@ -29,16 +29,19 @@ def test_workflow_builds_ghcr_and_keeps_deploy_off():
     assert "set -x" not in workflow
     assert "echo \"$TELEGRAM_BOT_TOKEN\"" not in workflow
     assert "echo \"$AI_API_KEY\"" not in workflow
-    assert "echo \"$SECRET_XAI_API_KEY\"" not in workflow
+    assert "echo \"$SECRET_GEMINI_API_KEY\"" not in workflow
+    assert "secrets.GEMINI_API_KEY" in workflow
     assert "chmod 600" in workflow
     assert "docker compose up -d" in workflow
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     example = (ROOT / ".env.example").read_text(encoding="utf-8")
-    assert "grok-4.7" in readme
-    assert "https://api.x.ai/v1" in readme
-    assert "console.x.ai" in readme
+    assert "gemini-flash-latest" in readme
+    assert "gemini-3.8-flash" in readme
+    assert "https://generativelanguage.googleapis.com/v1beta/openai/" in readme
+    assert "aistudio.google.com/apikey" in readme
     assert "Oracle Cloud Always Free" in readme
-    assert "XAI_API_KEY" in example
+    assert "GEMINI_API_KEY" in example
+    assert "gemini-3.8-flash" in example
 
 
 def test_source_part_checksums_match_the_dockerfile():

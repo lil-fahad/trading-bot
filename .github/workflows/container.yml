@@ -82,7 +82,7 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_OWNER_CHAT_ID: ${{ secrets.TELEGRAM_OWNER_CHAT_ID }}
           SECRET_AI_API_KEY: ${{ secrets.AI_API_KEY }}
-          SECRET_XAI_API_KEY: ${{ secrets.XAI_API_KEY }}
+          SECRET_GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           AI_BASE_URL: ${{ secrets.AI_BASE_URL }}
           AI_MODEL: ${{ secrets.AI_MODEL }}
           SAHM_API_URL: ${{ secrets.SAHM_API_URL }}
@@ -126,7 +126,7 @@ jobs:
           write_line TELEGRAM_OWNER_CHAT_ID "$TELEGRAM_OWNER_CHAT_ID"
           ai_key=$SECRET_AI_API_KEY
           if [ -z "$ai_key" ]; then
-            ai_key=$SECRET_XAI_API_KEY
+            ai_key=$SECRET_GEMINI_API_KEY
           fi
           if [ -n "$ai_key" ]; then
             write_line AI_API_KEY "$ai_key"

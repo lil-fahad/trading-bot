@@ -12,9 +12,9 @@ import base64, hashlib, pathlib, tarfile
 parts = sorted(pathlib.Path('/tmp/source-parts').glob('source.part.*'))
 assert [p.name for p in parts] == [f'source.part.{i:02d}' for i in range(11)], [p.name for p in parts]
 encoded = ''.join(p.read_text().strip() for p in parts)
-assert hashlib.sha256(encoded.encode()).hexdigest() == '94951f882ec2b2b02d30d6ab238da86dd94ff374d0822cf971a82d1d3e11c823'
+assert hashlib.sha256(encoded.encode()).hexdigest() == 'd30ab8a4add7920f8f78d9a5b73b367e82426fee81652454ea4e12b512f72e1d'
 raw = base64.b64decode(encoded, validate=True)
-assert hashlib.sha256(raw).hexdigest() == '2b4a6c25818f2feb75a1cdba3bd14e7d881d503f28b3a24dfba84b01be942bda'
+assert hashlib.sha256(raw).hexdigest() == 'dc6d312c5e9f819161a288eab9e832e3ef1c317c269e63fff913262e310bf5a6'
 archive = pathlib.Path('/tmp/source.tar.gz')
 archive.write_bytes(raw)
 with tarfile.open(archive, 'r:gz') as tf:

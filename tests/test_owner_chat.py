@@ -38,7 +38,7 @@ def make_config(tmp_path, **overrides):
         owner_chat_id=OWNER,
         prediction_enabled=False,
         trading_enabled=False,
-        ai_api_key="test-grok-key",
+        ai_api_key="test-gemini-key",
         ai_base_url=DEFAULT_AI_BASE_URL,
         ai_model=DEFAULT_AI_MODEL,
     )
@@ -120,12 +120,12 @@ def bridge_for(tmp_path, **config_overrides):
 
 
 def test_defaults_and_key_alias():
-    assert DEFAULT_AI_BASE_URL == "https://api.x.ai/v1"
-    assert DEFAULT_AI_MODEL == "grok-4.7"
-    assert ai_api_key_from_env({"AI_API_KEY": "primary", "XAI_API_KEY": "alias"}) == "primary"
-    assert ai_api_key_from_env({"XAI_API_KEY": "alias"}) == "alias"
+    assert DEFAULT_AI_BASE_URL == "https://generativelanguage.googleapis.com/v1beta/openai/"
+    assert DEFAULT_AI_MODEL == "gemini-flash-latest"
+    assert ai_api_key_from_env({"AI_API_KEY": "primary", "GEMINI_API_KEY": "alias"}) == "primary"
+    assert ai_api_key_from_env({"GEMINI_API_KEY": "alias"}) == "alias"
     assert ai_api_key_from_env({"OTHER_API_KEY": "nope"}) == ""
-    assert "console.x.ai" in NOT_CONFIGURED_REPLY
+    assert "aistudio.google.com/apikey" in NOT_CONFIGURED_REPLY
 
 
 def test_command_versus_free_text_and_owner_filter():
@@ -155,16 +155,16 @@ def test_confirmation_phrases():
     assert not is_cancellation("لا أريد السعر فقط")
 
 
-def test_bootstrap_uses_grok_defaults(tmp_path):
+def test_bootstrap_uses_gemini_defaults(tmp_path):
     env = {
         "TELEGRAM_BOT_TOKEN": TOKEN,
         "TELEGRAM_OWNER_CHAT_ID": str(OWNER),
-        "XAI_API_KEY": "alias-key",
+        "GEMINI_API_KEY": "alias-key",
     }
     config = ensure_config_from_env(tmp_path / "config.json", env)
     assert config.ai_api_key == "alias-key"
-    assert config.ai_model == "grok-4.7"
-    assert config.ai_base_url == "https://api.x.ai/v1"
+    assert config.ai_model == "gemini-flash-latest"
+    assert config.ai_base_url == "https://generativelanguage.googleapis.com/v1beta/openai/"
     env["AI_API_KEY"] = "primary-key"
     config = ensure_config_from_env(tmp_path / "config.json", env)
     assert config.ai_api_key == "primary-key"
@@ -212,7 +212,7 @@ def test_readonly_dispatch_and_confirmation_gate(tmp_path):
     asyncio.run(run())
 
 
-def test_mocked_grok_tool_round_trip(tmp_path):
+def test_mocked_gemini_tool_round_trip(tmp_path):
     bridge = bridge_for(tmp_path)
     calls = []
 
@@ -226,9 +226,9 @@ def test_mocked_grok_tool_round_trip(tmp_path):
                         "role": "assistant",
                         "content": "",
                         "tool_calls": [{
-                            "id": "call_1",
                             "type": "function",
                             "function": {"name": "get_quote", "arguments": '{"symbol":"SPY"}'},
+                            "extra_content": {"google": {"thought_signature": "sig-1"}},
                         }],
                     }
                 }]
@@ -245,10 +245,16 @@ def test_mocked_grok_tool_round_trip(tmp_path):
         text, markup = await worker.handle_text(OWNER, "كم سعر SPY؟")
         assert text.startswith("سعر SPY هو 500.5")
         assert markup is None
-        assert calls[0][0] == "https://api.x.ai/v1/chat/completions"
-        assert calls[0][1]["model"] == "grok-4.7"
-        assert calls[0][2] == "Bearer test-grok-key"
+        assert calls[0][0] == "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+        assert calls[0][1]["model"] == "gemini-flash-latest"
+        assert calls[0][2] == "Bearer test-gemini-key"
+        assert calls[0][1]["messages"][0]["role"] == "system"
         assert "Arabic" in calls[0][1]["messages"][0]["content"]
+        follow = calls[1][1]["messages"]
+        echoed = next(item for item in follow if item["role"] == "assistant")
+        result = next(item for item in follow if item["role"] == "tool")
+        assert echoed["tool_calls"][0]["id"] == result["tool_call_id"] == "call_1"
+        assert echoed["tool_calls"][0]["extra_content"]["google"]["thought_signature"] == "sig-1"
         assert bridge.store.db.execute("SELECT COUNT(*) FROM option_positions").fetchone()[0] == 0
         ignored = await worker.handle_text(222, "hello")
         assert ignored is None
@@ -274,7 +280,7 @@ def test_missing_key_skips_the_model(tmp_path):
     asyncio.run(run())
 
 
-def test_chat_modules_stay_on_grok_and_off_the_broker():
+def test_chat_modules_stay_on_gemini_and_off_the_broker():
     import telegram_bridge.ai_chat as chat
     import telegram_bridge.worker as worker
     root = __import__("pathlib").Path(chat.__file__).resolve().parent
@@ -282,6 +288,6 @@ def test_chat_modules_stay_on_grok_and_off_the_broker():
     blob += "\n" + __import__("pathlib").Path(worker.__file__).read_text(encoding="utf-8")
     folded = blob.casefold()
     assert "alpaca" not in folded
-    assert "xai_api_key" in folded
-    assert "grok-4.7" in folded
-    assert "https://api.x.ai/v1" in blob
+    assert "gemini_api_key" in folded
+    assert "gemini-flash-latest" in folded
+    assert "https://generativelanguage.googleapis.com/v1beta/openai/" in blob
