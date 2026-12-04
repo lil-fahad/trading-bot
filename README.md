@@ -1,6 +1,8 @@
 # Fahad Telegram Options AI v6
 
-SPY/SPX options paper bot for one Telegram owner. It can still answer slash commands, and the owner can also write ordinary Arabic or English. Free text goes to Google Gemini. The model can read quotes, forecasts, scans, the paper book, and P&L. It cannot place a real order or move money. A paper contract is recorded only after the owner confirms it.
+US-equity paper bot for one Telegram owner. Prices are USD. Sessions follow the NYSE calendar in America/New_York (09:30–16:00, or 13:00 on an early-close day). Example tickers are AAPL, MSFT, NVDA, SPY, and SPX. A forecast horizon counts NYSE sessions.
+
+It can still answer slash commands, and the owner can also write ordinary Arabic or English. Free text goes to Google Gemini. The model can read quotes, forecasts, scans, the paper book, and P&L. It cannot place a real order or move money. Live brokerage orders are disabled. A paper contract is recorded only after the owner confirms it.
 
 This repository does not contain a Telegram token, a Gemini key, a chat id, or a database. The application source is the checksummed `source.part.00`–`source.part.10` archive. The Dockerfile verifies those checksums and unpacks them.
 
@@ -60,6 +62,8 @@ Optional Actions secrets, written only when set:
 The job writes `/opt/trading-bot/.env` with mode `600`, pulls the image, and runs Compose. It does not print secret values. Nothing in this repo deploys on its own.
 
 On the VM, install Docker Engine and the Compose plugin, put the deploy user in the `docker` group, and leave inbound ports closed. The bot only needs outbound HTTPS to Telegram, `generativelanguage.googleapis.com`, and the Sahm host if you use it. Remove any Telegram webhook so long polling can run.
+
+The Sahm client stays an optional read-only data plug-in. Import `telegram_bridge.sahm_client.SahmClient` as before. `QuoteClient` is an alias of that class. Sahm calls do not place orders and do not change the market.
 
 The service `fahad-options-ai` on Railway currently builds `lil-fahad/Fahad`, branch `railway-options-ai-v6`, folder `telegram-options-ai-v6`. That tree is not this repo. Merging here does not change that Railway service. To run this version, use the image above on the Oracle VM (or point a different host at this Dockerfile). This change does not modify `lil-fahad/Fahad`.
 
