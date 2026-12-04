@@ -27,6 +27,8 @@ PY
 RUN pip install --no-cache-dir -r requirements.lock
 RUN mkdir -p /data && chmod 700 /data
 
+COPY forecast_alerts /app/forecast_alerts
+
 EXPOSE 8787
 
 CMD ["python", "-m", "telegram_bridge.railway_bootstrap"]
