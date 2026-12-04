@@ -34,7 +34,9 @@ def max_drawdown(equities: list[Decimal]) -> Decimal:
 
 
 def sharpe_ratio(equities: list[Decimal], trading_days: int = 252) -> float | None:
-    """Annualized Sharpe of daily simple returns. Risk-free rate is zero.
+    """Annualized Sharpe of session simple returns. Risk-free rate is zero.
+
+    ``trading_days`` defaults to 252, the NYSE year used for annualization.
 
     Uses the sample standard deviation. Undefined when fewer than two returns
     exist, equity is non-positive, or volatility is zero.

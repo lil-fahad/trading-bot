@@ -7,6 +7,7 @@ download prices, call a broker, or place orders.
 
 from __future__ import annotations
 
+import re
 from datetime import date, datetime
 from functools import lru_cache
 
@@ -18,6 +19,16 @@ CURRENCY = "USD"
 TRADING_DAYS = 252
 DEFAULT_SYMBOLS = ("AAPL", "MSFT", "NVDA", "AMZN", "GOOGL", "META", "SPY")
 SYMBOL_HINT = "AAPL, MSFT, or NVDA"
+_SYMBOL = re.compile(r"[A-Z][A-Z0-9.-]{0,14}")
+
+
+def normalize_symbol(symbol: object) -> str:
+    """Uppercase a US ticker. Examples: AAPL, MSFT, NVDA, BRK.B."""
+
+    cleaned = str(symbol).strip().upper()
+    if not _SYMBOL.fullmatch(cleaned):
+        raise SimPortfolioError(f"Invalid symbol. Example: {SYMBOL_HINT}.")
+    return cleaned
 
 
 @lru_cache(maxsize=1)

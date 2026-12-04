@@ -25,6 +25,7 @@ from .engine import (
     simulate,
 )
 from .errors import SimPortfolioError
+from .market import CURRENCY, EXCHANGE, TIMEZONE
 from .prices import PriceBar, load_prices_csv
 from .reports import arabic_summary, build_summary, export_csv
 from .signals import ForecastSignal, signals_from_forecaster
@@ -105,6 +106,9 @@ def config_to_dict(config: SimConfig) -> dict:
         "fixed_notional": None if config.fixed_notional is None else format(config.fixed_notional, "f"),
         "max_gross_fraction": format(config.max_gross_fraction, "f"),
         "trading_days": config.trading_days,
+        "exchange": config.exchange,
+        "timezone": config.timezone,
+        "currency": config.currency,
     }
 
 
@@ -120,6 +124,9 @@ def config_from_dict(payload: dict) -> SimConfig:
         fixed_notional=None if fixed in (None, "") else Decimal(fixed),
         max_gross_fraction=Decimal(payload["max_gross_fraction"]),
         trading_days=int(payload["trading_days"]),
+        exchange=str(payload.get("exchange", EXCHANGE)),
+        timezone=str(payload.get("timezone", TIMEZONE)),
+        currency=str(payload.get("currency", CURRENCY)),
     )
 
 

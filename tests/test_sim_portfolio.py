@@ -30,6 +30,7 @@ from sim_portfolio import (  # noqa: E402
 from sim_portfolio.engine import simulate  # noqa: E402
 from sim_portfolio.market import (  # noqa: E402
     CURRENCY,
+    DEFAULT_SYMBOLS,
     EXCHANGE,
     TIMEZONE,
     is_nyse_session,
@@ -43,14 +44,11 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def bars(symbol: str, closes: list[str], start: date = date(2024, 1, 2)) -> list[PriceBar]:
-    series = []
-    day = start
-    for close in closes:
-        while day.weekday() >= 5:
-            day += timedelta(days=1)
-        series.append(PriceBar(day, Decimal(close), symbol))
-        day += timedelta(days=1)
-    return series
+    end = start + timedelta(days=len(closes) * 3 + 14)
+    sessions = nyse_sessions(start, end)
+    if len(sessions) < len(closes):
+        raise AssertionError(f"Needed {len(closes)} NYSE sessions from {start}, found {len(sessions)}.")
+    return [PriceBar(day, Decimal(close), symbol) for day, close in zip(sessions, closes)]
 
 
 def signal(symbol: str, as_of: date, horizon: int, direction: str, **kwargs) -> ForecastSignal:
@@ -83,11 +81,11 @@ class MetricsTests(unittest.TestCase):
 
 class SimulateTests(unittest.TestCase):
     def test_signal_close_matches_buy_and_hold_and_drawdown(self):
-        series = bars("AAA", ["100", "150", "120", "130"])
+        series = bars("AAPL", ["100", "150", "120", "130"])
         result = simulate(
             zero_cost(),
             series,
-            [signal("AAA", series[0].date, 3, "long", signal_id="s1")],
+            [signal("AAPL", series[0].date, 3, "long", signal_id="s1")],
         )
         self.assertEqual(result.cash, Decimal("13000.00"))
         self.assertEqual(result.lots[0].pnl, Decimal("3000.00"))
@@ -101,11 +99,11 @@ class SimulateTests(unittest.TestCase):
         self.assertEqual(result.cash, Decimal("10000.00") + result.lots[0].pnl)
 
     def test_next_close_hit_rate_differs_from_trade_win(self):
-        series = bars("AAA", ["100", "100", "110"])
+        series = bars("AAPL", ["100", "100", "110"])
         result = simulate(
             zero_cost(fill_rule="next_close"),
             series,
-            [signal("AAA", series[0].date, 1, "long", signal_id="s1")],
+            [signal("AAPL", series[0].date, 1, "long", signal_id="s1")],
         )
         lot = result.lots[0]
         self.assertEqual(lot.entry_date, series[1].date)
@@ -116,7 +114,7 @@ class SimulateTests(unittest.TestCase):
         self.assertEqual(result.scores[0].status, "closed")
 
     def test_fees_and_slippage_are_adverse(self):
-        fee_series = bars("AAA", ["100", "100"])
+        fee_series = bars("AAPL", ["100", "100"])
         fee = simulate(
             zero_cost(
                 starting_cash=Decimal("10100.00"),
@@ -126,7 +124,7 @@ class SimulateTests(unittest.TestCase):
                 fee_bps=Decimal("100"),
             ),
             fee_series,
-            [signal("AAA", fee_series[0].date, 1, "long", signal_id="fee")],
+            [signal("AAPL", fee_series[0].date, 1, "long", signal_id="fee")],
         )
         self.assertEqual(fee.lots[0].qty, Decimal("100.0000"))
         self.assertEqual(fee.lots[0].entry_fee, Decimal("100.00"))
@@ -134,7 +132,7 @@ class SimulateTests(unittest.TestCase):
         self.assertEqual(fee.lots[0].pnl, Decimal("-200.00"))
         self.assertEqual(fee.cash, Decimal("9900.00"))
 
-        slip_series = bars("AAA", ["100", "110"])
+        slip_series = bars("AAPL", ["100", "110"])
         slip = simulate(
             zero_cost(
                 sizing="fixed_notional",
@@ -143,7 +141,7 @@ class SimulateTests(unittest.TestCase):
                 slippage_bps=Decimal("100"),
             ),
             slip_series,
-            [signal("AAA", slip_series[0].date, 1, "long", signal_id="slip")],
+            [signal("AAPL", slip_series[0].date, 1, "long", signal_id="slip")],
         )
         self.assertEqual(slip.lots[0].entry_fill, Decimal("101"))
         self.assertEqual(slip.lots[0].exit_fill, Decimal("108.9"))
@@ -152,24 +150,24 @@ class SimulateTests(unittest.TestCase):
         self.assertGreater(slip.cash, Decimal("0"))
 
     def test_short_profit_and_capacity_rejection(self):
-        series = bars("AAA", ["100", "90"])
+        series = bars("AAPL", ["100", "90"])
         short = simulate(
             zero_cost(fraction=Decimal("0.5")),
             series,
-            [signal("AAA", series[0].date, 1, "short", signal_id="short")],
+            [signal("AAPL", series[0].date, 1, "short", signal_id="short")],
         )
         self.assertEqual(short.lots[0].qty, Decimal("50.0000"))
         self.assertEqual(short.lots[0].pnl, Decimal("500.00"))
         self.assertEqual(short.cash, Decimal("10500.00"))
         self.assertTrue(short.scores[0].hit)
 
-        flat = bars("AAA", ["100", "100", "100", "100"])
+        flat = bars("AAPL", ["100", "100", "100", "100"])
         crowded = simulate(
             zero_cost(),
             flat,
             [
-                signal("AAA", flat[0].date, 3, "long", signal_id="a"),
-                signal("AAA", flat[1].date, 1, "long", signal_id="b"),
+                signal("AAPL", flat[0].date, 3, "long", signal_id="a"),
+                signal("AAPL", flat[1].date, 1, "long", signal_id="b"),
             ],
         )
         statuses = {score.signal_id: score.status for score in crowded.scores}
@@ -178,8 +176,8 @@ class SimulateTests(unittest.TestCase):
         self.assertEqual(len(crowded.lots), 1)
 
     def test_flat_signal_does_not_trade_and_benchmark_still_moves(self):
-        series = bars("AAA", ["100", "150", "120", "130"])
-        result = simulate(zero_cost(), series, [signal("AAA", series[0].date, 1, "flat", signal_id="flat")])
+        series = bars("AAPL", ["100", "150", "120", "130"])
+        result = simulate(zero_cost(), series, [signal("AAPL", series[0].date, 1, "flat", signal_id="flat")])
         self.assertEqual(result.lots, ())
         self.assertEqual(result.scores[0].status, "flat")
         self.assertIsNone(result.scores[0].hit)
@@ -187,21 +185,21 @@ class SimulateTests(unittest.TestCase):
         self.assertEqual(result.marks[-1].benchmark_equity, Decimal("13000.00"))
 
     def test_equal_weight_benchmark(self):
-        aaa = bars("AAA", ["100", "110"])
-        bbb = bars("BBB", ["100", "90"])
+        aapl = bars("AAPL", ["100", "110"])
+        msft = bars("MSFT", ["100", "90"])
         result = simulate(
             zero_cost(),
-            aaa + bbb,
+            aapl + msft,
             [
-                signal("AAA", aaa[0].date, 1, "flat", signal_id="a"),
-                signal("BBB", bbb[0].date, 1, "flat", signal_id="b"),
+                signal("AAPL", aapl[0].date, 1, "flat", signal_id="a"),
+                signal("MSFT", msft[0].date, 1, "flat", signal_id="b"),
             ],
         )
         self.assertEqual(result.marks[-1].benchmark_equity, Decimal("10000.00"))
         self.assertEqual(result.marks[-1].equity, Decimal("10000.00"))
 
     def test_forecaster_sees_only_the_past(self):
-        series = bars("AAA", ["100", "101", "102", "103"])
+        series = bars("AAPL", ["100", "101", "102", "103"])
         seen: list[int] = []
 
         class Momentum:
@@ -237,16 +235,19 @@ class LedgerTests(unittest.TestCase):
         self.ledger = Path(self.tmp.name) / "book.sqlite"
 
     def test_replay_summary_arabic_and_csv(self):
-        series = bars("AAA", ["100", "150", "120", "130"])
+        series = bars("AAPL", ["100", "150", "120", "130"])
         summary = SimulatedPortfolio.replay(
             self.ledger,
             "demo",
             series,
-            [signal("AAA", series[0].date, 3, "long", signal_id="s1")],
+            [signal("AAPL", series[0].date, 3, "long", signal_id="s1")],
             zero_cost(),
         )
         self.assertEqual(summary["title"], MODULE_TITLE)
         self.assertEqual(summary["disclaimer"], DISCLAIMER)
+        self.assertEqual(summary["exchange"], "NYSE")
+        self.assertEqual(summary["timezone"], "America/New_York")
+        self.assertEqual(summary["currency"], "USD")
         self.assertEqual(summary["starting_cash"], "10000.00")
         self.assertEqual(summary["equity"], "13000.00")
         self.assertEqual(Decimal(summary["total_return"]), Decimal("0.3"))
@@ -265,6 +266,9 @@ class LedgerTests(unittest.TestCase):
         self.assertEqual(before, self.ledger.read_bytes())
         self.assertEqual(again["equity"], "13000.00")
         self.assertIn(DISCLAIMER_AR, text)
+        self.assertIn("NYSE", text)
+        self.assertIn("America/New_York", text)
+        self.assertIn("USD", text)
         self.assertIn("لا أموال حقيقية", text)
         self.assertIn("لم يُرسل أي أمر", text)
         self.assertIn("+30.00%", text)
@@ -282,11 +286,11 @@ class LedgerTests(unittest.TestCase):
         self.assertEqual(trades[0]["status"], "closed")
 
     def test_live_tracking_scores_only_after_prices_arrive(self):
-        series = bars("AAA", ["100", "100", "120"])
+        series = bars("AAPL", ["100", "100", "120"])
         config = zero_cost(fill_rule="next_close")
         book = SimulatedPortfolio(self.ledger)
         book.create_portfolio("live", config)
-        forecast = signal("AAA", series[0].date, 1, "long", signal_id="live-1")
+        forecast = signal("AAPL", series[0].date, 1, "long", signal_id="live-1")
         self.assertEqual(book.record_signals("live", [forecast]), 1)
         early = book.advance("live")
         self.assertEqual(early["pending_signals"], 1)
@@ -311,16 +315,16 @@ class LedgerTests(unittest.TestCase):
         self.assertEqual(repeated, closed)
 
     def test_portfolios_are_isolated_and_prices_are_immutable(self):
-        series = bars("AAA", ["100", "150", "120", "130"])
+        series = bars("AAPL", ["100", "150", "120", "130"])
         book = SimulatedPortfolio(self.ledger)
         book.ingest_prices(series)
         with self.assertRaises(SimPortfolioError):
-            book.ingest_prices([PriceBar(series[0].date, Decimal("101"), "AAA")])
+            book.ingest_prices([PriceBar(series[0].date, Decimal("101"), "AAPL")])
         self.assertEqual(book.ingest_prices(series), 0)
         book.create_portfolio("long", zero_cost())
         book.create_portfolio("flat", zero_cost())
-        book.record_signals("long", [signal("AAA", series[0].date, 3, "long", signal_id="L")])
-        book.record_signals("flat", [signal("AAA", series[0].date, 3, "flat", signal_id="F")])
+        book.record_signals("long", [signal("AAPL", series[0].date, 3, "long", signal_id="L")])
+        book.record_signals("flat", [signal("AAPL", series[0].date, 3, "flat", signal_id="F")])
         long_summary = book.advance("long")
         flat_summary = book.advance("flat")
         self.assertEqual(long_summary["equity"], "13000.00")
@@ -373,17 +377,68 @@ class LedgerTests(unittest.TestCase):
         self.assertIn("11000.00", buffer.getvalue())
         self.assertIn(DISCLAIMER, buffer.getvalue())
 
+    def test_us_equity_fixture_replay(self):
+        import json
+        from io import StringIO
+        from contextlib import redirect_stdout
+
+        prices = ROOT / "examples" / "us_nyse" / "prices.csv"
+        signals = ROOT / "examples" / "us_nyse" / "signals.csv"
+        from sim_portfolio.prices import load_prices_csv
+
+        loaded = load_prices_csv(prices)
+        symbols = {bar.symbol for bar in loaded}
+        self.assertEqual(symbols, {"AAPL", "MSFT", "NVDA"})
+        self.assertTrue(symbols <= set(DEFAULT_SYMBOLS))
+        dates = {bar.date for bar in loaded}
+        self.assertIn(date(2024, 1, 5), dates)
+        self.assertNotIn(date(2024, 1, 6), dates)
+        self.assertNotIn(date(2024, 1, 7), dates)
+        self.assertNotIn(date(2024, 1, 15), dates)
+        for day in dates:
+            self.assertTrue(is_nyse_session(day))
+
+        summary = SimulatedPortfolio.replay(self.ledger, "us-demo", prices, signals, SimConfig())
+        self.assertEqual(summary["exchange"], EXCHANGE)
+        self.assertEqual(summary["timezone"], TIMEZONE)
+        self.assertEqual(summary["currency"], CURRENCY)
+        self.assertEqual(summary["closed_trades"], 3)
+        self.assertGreater(Decimal(summary["equity"]), Decimal("0"))
+        _, trades_path = SimulatedPortfolio(self.ledger).export_csv("us-demo", Path(self.tmp.name) / "us-out")
+        with trades_path.open(encoding="utf-8") as handle:
+            trades = list(csv.DictReader(handle))
+        self.assertEqual({row["symbol"] for row in trades}, {"AAPL", "MSFT", "NVDA"})
+        self.assertTrue(all(row["status"] == "closed" for row in trades))
+
+        cli_ledger = Path(self.tmp.name) / "cli.sqlite"
+        buffer = StringIO()
+        with redirect_stdout(buffer):
+            code = main([
+                "replay",
+                "--ledger", str(cli_ledger),
+                "--portfolio", "demo",
+                "--prices", str(prices),
+                "--signals", str(signals),
+            ])
+        self.assertEqual(code, 0)
+        payload = json.loads(buffer.getvalue())
+        self.assertEqual(payload["exchange"], "NYSE")
+        self.assertEqual(payload["timezone"], "America/New_York")
+        self.assertEqual(payload["currency"], "USD")
+        self.assertEqual(payload["equity"], summary["equity"])
+        self.assertEqual(payload["closed_trades"], 3)
+
     def test_synthetic_replay_stays_offline_and_non_negative_for_longs(self):
         rng = random.Random(7)
         price = Decimal("100")
-        day = date(2024, 1, 2)
+        sessions = nyse_sessions(date(2024, 1, 2), date(2024, 3, 29))
+        self.assertGreaterEqual(len(sessions), 40)
         series = []
-        while len(series) < 40:
-            if day.weekday() < 5:
-                shock = Decimal(str(round(rng.uniform(-0.02, 0.03), 4)))
-                price = (price * (Decimal("1") + shock)).quantize(Decimal("0.01"))
-                series.append(PriceBar(day, price, "SYN"))
-            day += timedelta(days=1)
+        for day in sessions[:40]:
+            self.assertTrue(is_nyse_session(day))
+            shock = Decimal(str(round(rng.uniform(-0.02, 0.03), 4)))
+            price = (price * (Decimal("1") + shock)).quantize(Decimal("0.01"))
+            series.append(PriceBar(day, price, "NVDA"))
 
         class Momentum:
             def forecast(self, symbol, history):
@@ -429,12 +484,12 @@ class TelegramAndSafetyTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.ledger = Path(self.tmp.name) / "book.sqlite"
-        series = bars("AAA", ["100", "110"])
+        series = bars("AAPL", ["100", "110"])
         SimulatedPortfolio.replay(
             self.ledger,
             "demo",
             series,
-            [signal("AAA", series[0].date, 1, "long", signal_id="s1")],
+            [signal("AAPL", series[0].date, 1, "long", signal_id="s1")],
             zero_cost(),
         )
         self.book = SimulatedPortfolio(self.ledger)
@@ -445,7 +500,7 @@ class TelegramAndSafetyTests(unittest.TestCase):
         self.assertIn(DISCLAIMER_AR, text)
         self.assertIn("11000.00", text)
         self.assertIsNone(read_only_summary_command("/simsummary", 8, self.book, enabled=True, owner_chat_id=7))
-        self.assertIsNone(read_only_summary_command("/buy AAA 1 100", 7, self.book, enabled=True, owner_chat_id=7))
+        self.assertIsNone(read_only_summary_command("/buy AAPL 1 100", 7, self.book, enabled=True, owner_chat_id=7))
         self.assertIsNone(read_only_summary_command(
             "/simsummary@OtherBot", 7, self.book, enabled=True, owner_chat_id=7, bot_username="OwnerBot",
         ))
@@ -500,15 +555,37 @@ class TelegramAndSafetyTests(unittest.TestCase):
 class ValidationTests(unittest.TestCase):
     def test_rejects_bad_inputs(self):
         with self.assertRaises(SimPortfolioError):
-            PriceBar(date(2024, 1, 2), Decimal("-1"), "AAA")
+            PriceBar(date(2024, 1, 2), Decimal("-1"), "AAPL")
         with self.assertRaises(SimPortfolioError):
-            PriceBar(date(2024, 1, 2), 1.5, "AAA")
+            PriceBar(date(2024, 1, 2), 1.5, "AAPL")
         with self.assertRaises(SimPortfolioError):
-            ForecastSignal("AAA", date(2024, 1, 2), 0, "long")
+            ForecastSignal("AAPL", date(2024, 1, 2), 0, "long")
         with self.assertRaises(SimPortfolioError):
             SimConfig(fill_rule="market")
         with self.assertRaises(SimPortfolioError):
-            signal_from_mapping({"symbol": "AAA", "as_of": "2024-01-02", "signal": "sideways"})
+            signal_from_mapping({"symbol": "AAPL", "as_of": "2024-01-02", "signal": "sideways"})
+        with self.assertRaises(SimPortfolioError):
+            PriceBar(date(2024, 1, 1), Decimal("10"), "AAPL")
+        with self.assertRaises(SimPortfolioError):
+            PriceBar(date(2024, 1, 6), Decimal("10"), "MSFT")
+        with self.assertRaises(SimPortfolioError):
+            PriceBar(date(2024, 1, 7), Decimal("10"), "NVDA")
+        with self.assertRaises(SimPortfolioError):
+            PriceBar(date(2024, 1, 15), Decimal("10"), "AAPL")
+        with self.assertRaises(SimPortfolioError):
+            PriceBar(date(2024, 1, 2), Decimal("10"), "2222")
+        with self.assertRaises(SimPortfolioError):
+            ForecastSignal("NVDA", date(2024, 1, 7), 1, "long")
+        self.assertEqual(PriceBar(date(2024, 1, 5), Decimal("10"), "brk.b").symbol, "BRK.B")
+        self.assertEqual(SimConfig().exchange, EXCHANGE)
+        self.assertEqual(SimConfig().timezone, TIMEZONE)
+        self.assertEqual(SimConfig().currency, CURRENCY)
+        with self.assertRaises(SimPortfolioError):
+            SimConfig(exchange="LSE")
+        with self.assertRaises(SimPortfolioError):
+            SimConfig(currency="EUR")
+        with self.assertRaises(SimPortfolioError):
+            SimConfig(timezone="UTC")
 
 
 class NyseCalendarTests(unittest.TestCase):
@@ -548,6 +625,20 @@ class NyseCalendarTests(unittest.TestCase):
         early_close = early["market_close"].iloc[0].tz_convert(TIMEZONE)
         self.assertEqual(early_close.date(), date(2024, 11, 29))
         self.assertEqual((early_close.hour, early_close.minute), (13, 0))
+
+    def test_docs_and_package_use_the_us_market(self):
+        banned = ("Tadawul", "تداول", "Asia/Riyadh", "XSAU", "TASI", "Saudi", "السعود", "ريال")
+        paths = [ROOT / "README.md", ROOT / "requirements-sim.txt"]
+        paths.extend(sorted((ROOT / "sim_portfolio").glob("*.py")))
+        paths.extend(sorted((ROOT / "examples").rglob("*.csv")))
+        self.assertGreaterEqual(sum(1 for path in paths if path.suffix == ".csv"), 2)
+        for path in paths:
+            text = path.read_text(encoding="utf-8")
+            for token in banned:
+                self.assertNotIn(token, text, path.name)
+            words = text.replace("/", " ").replace(",", " ").replace(".", " ").split()
+            self.assertNotIn("SAR", words, path.name)
+        self.assertEqual(DEFAULT_SYMBOLS[:3], ("AAPL", "MSFT", "NVDA"))
 
 
 if __name__ == "__main__":

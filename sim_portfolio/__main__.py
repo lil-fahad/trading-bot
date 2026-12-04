@@ -9,6 +9,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from .constants import DISCLAIMER, MODULE_TITLE
+from .market import TIMEZONE
 from .engine import SimConfig
 from .errors import SimPortfolioError
 from .ledger import SimulatedPortfolio
@@ -44,7 +45,10 @@ def _add_cost_args(parser: argparse.ArgumentParser) -> None:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="sim_portfolio",
-        description=f"{MODULE_TITLE}. {DISCLAIMER}",
+        description=(
+            f"{MODULE_TITLE}. US equities in USD on the NYSE calendar ({TIMEZONE}). "
+            f"Example symbols: AAPL, MSFT, NVDA. {DISCLAIMER}"
+        ),
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -53,7 +57,11 @@ def build_parser() -> argparse.ArgumentParser:
     replay.add_argument("--portfolio", required=True)
     replay.add_argument("--prices", type=Path, required=True)
     replay.add_argument("--signals", type=Path, required=True)
-    replay.add_argument("--symbol", default=None, help="Symbol when the price CSV has no symbol column")
+    replay.add_argument(
+        "--symbol",
+        default=None,
+        help="US ticker when the price CSV has no symbol column, for example AAPL",
+    )
     replay.add_argument("--replace", action="store_true")
     _add_cost_args(replay)
 
@@ -65,7 +73,7 @@ def build_parser() -> argparse.ArgumentParser:
     ingest = sub.add_parser("ingest", help="Store closes from a local CSV")
     ingest.add_argument("--ledger", type=Path, required=True)
     ingest.add_argument("--prices", type=Path, required=True)
-    ingest.add_argument("--symbol", default=None)
+    ingest.add_argument("--symbol", default=None, help="US ticker when the price CSV has no symbol column, for example AAPL")
 
     record = sub.add_parser("record", help="Record forecasts without requiring later prices yet")
     record.add_argument("--ledger", type=Path, required=True)

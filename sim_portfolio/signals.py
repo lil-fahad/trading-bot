@@ -13,11 +13,11 @@ from decimal import Decimal, InvalidOperation
 from typing import TYPE_CHECKING, Mapping, Protocol, Sequence
 
 from .errors import SimPortfolioError
+from .market import normalize_symbol, require_nyse_session
 
 if TYPE_CHECKING:
     from .prices import PriceBar
 
-_SYMBOL = re.compile(r"[A-Z][A-Z0-9.-]{0,14}")
 _SOURCE = re.compile(r"[A-Za-z0-9_.:-]{1,80}")
 _SIGNAL_ID = re.compile(r"[A-Za-z0-9_.:-]{1,64}")
 _DIRECTIONS = {"long", "short", "flat"}
@@ -49,7 +49,7 @@ def _decimal(value: object, field: str) -> Decimal:
 
 def _date(value: object) -> date:
     if isinstance(value, datetime):
-        raise SimPortfolioError("Signal dates must be calendar dates, not timestamps.")
+        raise SimPortfolioError("Signal dates must be NYSE session dates, not timestamps.")
     if isinstance(value, date):
         return value
     if isinstance(value, str):
@@ -64,9 +64,10 @@ def _date(value: object) -> date:
 class ForecastSignal:
     """One directional forecast known at the close of ``as_of``.
 
-    ``horizon`` is a count of later trading rows in the supplied price series,
-    not calendar days. ``direction`` is ``long``, ``short``, or ``flat``.
-    ``flat`` is recorded and is not a trade.
+    ``horizon`` is a count of later NYSE sessions in the supplied price series,
+    not calendar days. ``as_of`` is the session date in America/New_York.
+    ``direction`` is ``long``, ``short``, or ``flat``. ``flat`` is recorded
+    and is not a trade.
     """
 
     symbol: str
@@ -79,10 +80,8 @@ class ForecastSignal:
     signal_id: str | None = None
 
     def __post_init__(self) -> None:
-        symbol = str(self.symbol).strip().upper()
-        if not _SYMBOL.fullmatch(symbol):
-            raise SimPortfolioError("Invalid symbol. Example: AAPL or BRK.B.")
-        as_of = _date(self.as_of)
+        symbol = normalize_symbol(self.symbol)
+        as_of = require_nyse_session(_date(self.as_of), what="Signal as_of")
         if isinstance(self.horizon, bool) or not isinstance(self.horizon, int) or not 1 <= self.horizon <= 252:
             raise SimPortfolioError("horizon must be an integer from 1 to 252 sessions.")
         direction = _DIRECTION_ALIASES.get(str(self.direction).strip().lower())

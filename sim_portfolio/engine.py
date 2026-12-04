@@ -14,7 +14,8 @@ Signal hit rate uses a different window from the trade. A hit compares the
 close on ``as_of`` with the close ``horizon`` sessions after ``as_of``, before
 fees and slippage. Trade P/L uses the fill prices and costs.
 
-No function in this module reads the network or submits an order.
+Dates are NYSE session dates in America/New_York. No function in this module
+reads the network or submits an order.
 """
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ from datetime import date
 from decimal import Decimal, ROUND_DOWN, ROUND_HALF_UP, ROUND_UP
 
 from .errors import SimPortfolioError
+from .market import CURRENCY, EXCHANGE, TIMEZONE, TRADING_DAYS
 from .prices import PriceBar
 from .signals import ForecastSignal
 
@@ -48,7 +50,11 @@ def shares_down(value: Decimal) -> Decimal:
 
 @dataclass(frozen=True)
 class SimConfig:
-    """Costs, fill timing, and position sizing for one virtual portfolio."""
+    """Costs, fill timing, and position sizing for one virtual US equity portfolio.
+
+    Cash is USD. ``trading_days`` annualizes Sharpe with the NYSE convention of
+    252 sessions. The exchange is NYSE and the timezone is America/New_York.
+    """
 
     starting_cash: Decimal = Decimal("100000.00")
     fill_rule: str = FILL_NEXT_CLOSE
@@ -58,7 +64,10 @@ class SimConfig:
     fraction: Decimal = Decimal("0.10")
     fixed_notional: Decimal | None = None
     max_gross_fraction: Decimal = Decimal("1")
-    trading_days: int = 252
+    trading_days: int = TRADING_DAYS
+    exchange: str = EXCHANGE
+    timezone: str = TIMEZONE
+    currency: str = CURRENCY
 
     def __post_init__(self) -> None:
         starting = _positive_money(self.starting_cash, "starting_cash")
@@ -79,7 +88,19 @@ class SimConfig:
             raise SimPortfolioError("fixed_notional sizing needs fixed_notional.")
         if isinstance(self.trading_days, bool) or not isinstance(self.trading_days, int) or not 1 <= self.trading_days <= 366:
             raise SimPortfolioError("trading_days must be an integer from 1 to 366.")
+        exchange = str(self.exchange).strip().upper()
+        if exchange != EXCHANGE:
+            raise SimPortfolioError("exchange must be NYSE.")
+        timezone = str(self.timezone).strip()
+        if timezone != TIMEZONE:
+            raise SimPortfolioError("timezone must be America/New_York.")
+        currency = str(self.currency).strip().upper()
+        if currency != CURRENCY:
+            raise SimPortfolioError("currency must be USD.")
         object.__setattr__(self, "starting_cash", starting)
+        object.__setattr__(self, "exchange", exchange)
+        object.__setattr__(self, "timezone", timezone)
+        object.__setattr__(self, "currency", currency)
         object.__setattr__(self, "fee_bps", fee)
         object.__setattr__(self, "slippage_bps", slippage)
         object.__setattr__(self, "fraction", fraction)
@@ -253,7 +274,9 @@ def simulate(config: SimConfig, bars: list[PriceBar], signals: list[ForecastSign
     index_of: dict[str, dict[date, int]] = {
         symbol: {bar.date: index for index, bar in enumerate(series)} for symbol, series in grouped.items()
     }
-    ordered_signals = sorted(signals, key=lambda signal: (signal.as_of, signal.signal_id or ""))
+    # Same-day signals fill in symbol order. The stored id includes the portfolio
+    # name, so sorting on that id would change the paper result.
+    ordered_signals = sorted(signals, key=lambda signal: (signal.as_of, signal.symbol, signal.signal_id or ""))
     plans: list[_Plan] = []
     scores: dict[str, SignalScore] = {}
 

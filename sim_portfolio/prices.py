@@ -3,15 +3,14 @@
 from __future__ import annotations
 
 import csv
-import re
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
 
 from .errors import SimPortfolioError
+from .market import normalize_symbol, require_nyse_session
 
-_SYMBOL = re.compile(r"[A-Z][A-Z0-9.-]{0,14}")
 _MAX_CSV_BYTES = 2_000_000
 
 
@@ -29,7 +28,7 @@ def _decimal(value: object, field: str) -> Decimal:
 
 def _date(value: object) -> date:
     if isinstance(value, datetime):
-        raise SimPortfolioError("Price dates must be calendar dates, not timestamps.")
+        raise SimPortfolioError("Price dates must be NYSE session dates, not timestamps.")
     if isinstance(value, date):
         return value
     if isinstance(value, str):
@@ -42,7 +41,10 @@ def _date(value: object) -> date:
 
 @dataclass(frozen=True)
 class PriceBar:
-    """One trading row. ``close`` is the only price the simulator executes against."""
+    """One NYSE session. ``close`` is the only price the simulator executes against.
+
+    ``date`` is the session date in America/New_York, not a timestamp.
+    """
 
     date: date
     close: Decimal
@@ -53,9 +55,8 @@ class PriceBar:
         close = _decimal(self.close, "close")
         if close <= 0:
             raise SimPortfolioError("Prices must be positive.")
-        symbol = str(self.symbol).strip().upper()
-        if not _SYMBOL.fullmatch(symbol):
-            raise SimPortfolioError("Invalid symbol. Example: AAPL or BRK.B.")
+        symbol = normalize_symbol(self.symbol)
+        day = require_nyse_session(day, what="Price date")
         object.__setattr__(self, "date", day)
         object.__setattr__(self, "close", close)
         object.__setattr__(self, "symbol", symbol)
@@ -64,9 +65,9 @@ class PriceBar:
 def load_prices_csv(path: Path, symbol: str | None = None) -> list[PriceBar]:
     """Read local OHLC-like CSV. Required columns: ``date``, ``close``.
 
-    ``symbol`` may be a column. When it is absent, pass ``symbol``. Extra
-    columns such as ``open`` and ``raw_close`` are ignored. This function only
-    reads the given file.
+    ``symbol`` may be a column. When it is absent, pass ``symbol``. Dates must
+    be NYSE sessions. Extra columns such as ``open`` and ``raw_close`` are
+    ignored. This function only reads the given file.
     """
 
     path = Path(path)
@@ -74,9 +75,7 @@ def load_prices_csv(path: Path, symbol: str | None = None) -> list[PriceBar]:
         raise SimPortfolioError("Price CSV was not found.")
     if path.stat().st_size > _MAX_CSV_BYTES:
         raise SimPortfolioError("Price CSV is larger than the 2 MB limit.")
-    default_symbol = symbol.strip().upper() if symbol else None
-    if default_symbol is not None and not _SYMBOL.fullmatch(default_symbol):
-        raise SimPortfolioError("Invalid symbol. Example: AAPL or BRK.B.")
+    default_symbol = normalize_symbol(symbol) if symbol else None
     bars: list[PriceBar] = []
     seen: set[tuple[str, date]] = set()
     try:
