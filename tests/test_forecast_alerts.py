@@ -8,7 +8,9 @@ import logging
 import re
 import sys
 import types
+from datetime import datetime, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -20,7 +22,8 @@ from forecast_alerts.logging import get_logger
 from forecast_alerts.messages import DISCLAIMER_AR, DISCLAIMER_EN, format_alert
 from forecast_alerts.prices import CsvPriceSource
 from forecast_alerts.protocol import Forecast
-from forecast_alerts.scheduler import AlertLoop
+from forecast_alerts.scheduler import AlertLoop, build_loop
+from forecast_alerts.session import NYSE, in_nyse_regular_session
 from forecast_alerts.sender import OwnerOnlySender, owner_sender_from_env
 from forecast_alerts.signals import SignalEngine
 from forecast_alerts.__main__ import main
@@ -28,6 +31,7 @@ from forecast_alerts.__main__ import main
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = ROOT / "forecast_alerts"
 TOKEN = "123456789:AAEeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+NYSE_OPEN = datetime(2026, 12, 7, 15, 0, tzinfo=NYSE)
 
 ORDER_CALLS = {
     "place_order", "submit_order", "create_order", "new_order", "post_order",
@@ -118,6 +122,11 @@ class FakeAPI:
     async def call(self, method: str, **parameters: object) -> dict:
         self.calls.append({"method": method, **parameters})
         return {"message_id": len(self.calls)}
+
+
+def _open_loop(*args, **kwargs) -> AlertLoop:
+    kwargs.setdefault("now", lambda: NYSE_OPEN)
+    return AlertLoop(*args, **kwargs)
 
 
 def _settings(**overrides: object) -> AlertSettings:
@@ -225,7 +234,7 @@ def test_cooldown_and_dedup_per_symbol():
     model = Model(bullish)
     sender = RecordingSender()
     clock = Clock(0.0)
-    loop = AlertLoop(
+    loop = _open_loop(
         _settings(watchlist=("AAPL", "MSFT"), cooldown_seconds=100),
         model, feed, sender, clock=clock,
     )
@@ -292,7 +301,7 @@ def test_owner_only_delivery(monkeypatch):
     api = FakeAPI()
     direct = OwnerOnlySender(424242, api)
     series = {"AAPL": [100.0, 100.0]}
-    loop = AlertLoop(
+    loop = _open_loop(
         _settings(owner_chat_id=111),
         Model({"AAPL": _forecast(103.0, 101.0, 106.0, 0.1)}),
         Feed(series),
@@ -345,7 +354,7 @@ def test_disabled_forecaster_sends_nothing(capsys):
             raise AssertionError("prices called while forecaster disabled")
 
     sender = RecordingSender()
-    loop = AlertLoop(_settings(), adapter, BoomFeed(), sender)
+    loop = _open_loop(_settings(), adapter, BoomFeed(), sender)
     assert asyncio.run(loop.run_once()) == []
     assert sender.payloads == []
 
@@ -405,10 +414,13 @@ def test_arabic_message_has_required_fields():
     assert "الرمز: AAPL" in text
     assert "الأفق: 5 خطوة" in text
     assert "الحركة المتوقعة: +2.00%" in text
-    assert "النطاق: 101.00 – 104.00" in text
+    assert "النطاق: 101.00 – 104.00 USD" in text
+    assert "USD" in text
+    assert "NYSE" in text
+    assert "America/New_York" in text
     assert DISCLAIMER_AR in text
     assert DISCLAIMER_EN in text
-    assert "/" not in text
+    assert not any(line.startswith("/") for line in text.splitlines())
 
     sell = SignalEngine().evaluate(
         "MSFT", [50.0, 50.0], _forecast(48.0, 47.0, 49.0, 0.1), horizon=3,
@@ -432,7 +444,7 @@ def test_local_csv_prices_and_loop(tmp_path: Path):
     source = CsvPriceSource(tmp_path)
     assert source.prices("aapl") == [100.0, 100.0]
     sender = RecordingSender()
-    loop = AlertLoop(
+    loop = _open_loop(
         _settings(price_csv_dir=tmp_path),
         Model({"AAPL": _forecast(103.0, 101.0, 105.0, 0.0)}),
         source,
@@ -452,10 +464,63 @@ def test_broker_price_source_is_refused():
             raise AssertionError("broker feed was called")
 
     sender = RecordingSender()
-    loop = AlertLoop(_settings(), Model({}), AlpacaData(), sender)
+    loop = _open_loop(_settings(), Model({}), AlpacaData(), sender)
     with pytest.raises(AlertSafetyError):
         asyncio.run(loop.run_once())
     assert sender.payloads == []
+
+
+def test_us_tickers_and_nyse_hours():
+    from forecast_alerts.config import normalize_symbol
+    assert normalize_symbol("nvda") == "NVDA"
+    assert AlertSettings.from_env({"ALERTS_WATCHLIST": "aapl, MSFT, nvda"}).watchlist == ("AAPL", "MSFT", "NVDA")
+    assert AlertSettings.from_env({}).nyse_hours_only is True
+    for symbol in ("2222.SR", "1120.SR", "1A"):
+        with pytest.raises(AlertConfigError):
+            normalize_symbol(symbol)
+
+    closed = datetime(2026, 12, 5, 15, 0, tzinfo=ZoneInfo("America/New_York"))
+    assert in_nyse_regular_session(datetime(2026, 12, 7, 9, 30, tzinfo=NYSE)) is True
+    assert in_nyse_regular_session(datetime(2026, 12, 7, 15, 59, tzinfo=NYSE)) is True
+    assert in_nyse_regular_session(datetime(2026, 12, 7, 20, 0, tzinfo=timezone.utc)) is True
+    assert in_nyse_regular_session(datetime(2026, 12, 7, 16, 0, tzinfo=NYSE)) is False
+    assert in_nyse_regular_session(datetime(2026, 12, 7, 9, 29, tzinfo=NYSE)) is False
+    assert in_nyse_regular_session(closed) is False
+    assert in_nyse_regular_session(datetime(2026, 12, 6, 12, 0, tzinfo=NYSE)) is False
+
+    series = {"NVDA": [100.0, 100.0]}
+    global _ACTIVE
+    _ACTIVE = series
+    sender = RecordingSender()
+    feed = Feed(series)
+    loop = AlertLoop(
+        _settings(watchlist=("NVDA",)),
+        Model({"NVDA": _forecast(110.0, 105.0, 115.0, 0.95)}),
+        feed,
+        sender,
+        now=lambda: closed,
+    )
+    assert asyncio.run(loop.run_once()) == []
+    assert sender.payloads == []
+    assert feed.calls == []
+
+    loop.now = lambda: NYSE_OPEN
+    sent = asyncio.run(loop.run_once())
+    assert [item.symbol for item in sent] == ["NVDA"]
+    assert "USD" in sender.payloads[0]
+    assert "NYSE" in sender.payloads[0]
+
+    weekend = AlertLoop(
+        _settings(watchlist=("NVDA",), nyse_hours_only=False),
+        Model({"NVDA": _forecast(110.0, 105.0, 115.0, 0.95)}),
+        Feed(series),
+        RecordingSender(),
+        now=lambda: closed,
+    )
+    assert [item.symbol for item in asyncio.run(weekend.run_once())] == ["NVDA"]
+
+    with pytest.raises(AlertConfigError, match="ALERTS_PRICE_CSV_DIR"):
+        build_loop(_settings(price_csv_dir=None), {})
 
 
 def test_logs_redact_bot_tokens(caplog):

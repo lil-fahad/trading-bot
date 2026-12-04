@@ -9,6 +9,7 @@ import asyncio
 import inspect
 import time
 from collections.abc import Callable, Mapping, Sequence
+from datetime import datetime, timezone
 
 from .config import AlertConfigError, AlertSettings
 from .errors import AlertError, AlertSafetyError
@@ -17,6 +18,7 @@ from .messages import format_alert
 from .prices import CsvPriceSource
 from .protocol import Forecaster, coerce_forecast
 from .sender import OwnerOnlySender
+from .session import in_nyse_regular_session
 from .signals import Signal, SignalEngine
 
 logger = get_logger("forecast_alerts.scheduler")
@@ -75,17 +77,22 @@ def delivered(result: object) -> bool:
 
 class AlertLoop:
     def __init__(self, settings: AlertSettings, forecaster: Forecaster, prices: object, sender: object,
-                 *, engine: SignalEngine | None = None, clock: Callable[[], float] | None = None):
+                 *, engine: SignalEngine | None = None, clock: Callable[[], float] | None = None,
+                 now: Callable[[], datetime] | None = None):
         self.settings = settings
         self.forecaster = forecaster
         self.prices = prices
         self.sender = sender
         self.engine = engine or SignalEngine(settings.thresholds())
         self.clock = clock or time.monotonic
+        self.now = now or (lambda: datetime.now(timezone.utc))
         self.cooldown = SymbolCooldown(settings.cooldown_seconds, self.clock)
 
     async def run_once(self) -> list[Signal]:
         if not self.settings.enabled:
+            return []
+        if self.settings.nyse_hours_only and not in_nyse_regular_session(self.now()):
+            logger.info("NYSE regular session is closed (America/New_York). No signal alerts sent.")
             return []
         if _brokerish(self.prices):
             raise AlertSafetyError("Price source looks like a broker adapter and is refused.")
@@ -144,7 +151,8 @@ class AlertLoop:
 
 def build_loop(settings: AlertSettings, env: Mapping[str, str] | None = None, *,
                forecaster: Forecaster | None = None, prices: object | None = None,
-               sender: OwnerOnlySender | None = None, clock: Callable[[], float] | None = None) -> AlertLoop:
+               sender: OwnerOnlySender | None = None, clock: Callable[[], float] | None = None,
+               now: Callable[[], datetime] | None = None) -> AlertLoop:
     if prices is None:
         if settings.price_csv_dir is None:
             raise AlertConfigError("ALERTS_PRICE_CSV_DIR is required. Prices come from local CSV files.")
@@ -157,4 +165,4 @@ def build_loop(settings: AlertSettings, env: Mapping[str, str] | None = None, *,
     if forecaster is None:
         from .chronos import ChronosAdapter
         forecaster = ChronosAdapter()
-    return AlertLoop(settings, forecaster, prices, sender, clock=clock)
+    return AlertLoop(settings, forecaster, prices, sender, clock=clock, now=now)

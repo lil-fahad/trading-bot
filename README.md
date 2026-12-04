@@ -18,7 +18,9 @@ This version is PAPER simulation only; it does not place real option orders.
 
 Module title: **Forecast Signal Alerts** (`forecast_alerts`, `MODULE_TITLE`).
 
-The package watches a symbol list, asks a `Forecaster` for a horizon price median and quantile band, and can send a buy or sell **candidate** to Telegram. `ALERTS_ENABLED` defaults to `false`. With the flag off, the process exits and sends nothing.
+The package watches US tickers such as AAPL, MSFT, and NVDA. Prices are in USD. It asks a `Forecaster` for a horizon price median and quantile band, and can send a buy or sell **candidate** to Telegram. `ALERTS_ENABLED` defaults to `false`. With the flag off, the process exits and sends nothing.
+
+The loop sends only while the NYSE regular session is open: weekdays 09:30–16:00 in `America/New_York`. `ALERTS_NYSE_HOURS_ONLY` defaults to `true`. Weekends and the clock outside that window produce no message. The package does not load an exchange holiday calendar.
 
 Messages are Arabic. Each one includes the symbol, horizon, expected move, price band, and these lines:
 
@@ -49,7 +51,8 @@ Prices for the default loop come from local CSV files in `ALERTS_PRICE_CSV_DIR` 
 | Variable | Default | Role |
 | --- | --- | --- |
 | `ALERTS_ENABLED` | `false` | Turn the loop on |
-| `ALERTS_WATCHLIST` | empty | Comma-separated symbols, at most 20 |
+| `ALERTS_WATCHLIST` | empty | Comma-separated US tickers, at most 20, for example `AAPL,MSFT,NVDA` |
+| `ALERTS_NYSE_HOURS_ONLY` | `true` | Send only during the NYSE regular session |
 | `ALERTS_HORIZON` | `5` | Forecast bars ahead |
 | `ALERTS_INTERVAL_SECONDS` | `300` | Pause between passes |
 | `ALERTS_BUY_RETURN_THRESHOLD` | `0.01` | Median return that a buy must exceed |

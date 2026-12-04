@@ -19,7 +19,7 @@ _MAX_SYMBOLS = 20
 def normalize_symbol(symbol: str) -> str:
     text = str(symbol).strip().upper()
     if not _SYMBOL.fullmatch(text):
-        raise AlertConfigError("Watchlist symbols must be US tickers such as AAPL or BRK.B.")
+        raise AlertConfigError("Watchlist symbols must be US tickers such as AAPL, MSFT, or NVDA.")
     return text
 
 
@@ -116,6 +116,7 @@ class AlertSettings:
     low_quantile: float = 0.10
     high_quantile: float = 0.90
     price_csv_dir: Path | None = None
+    nyse_hours_only: bool = True
     owner_chat_id: int | None = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
@@ -135,6 +136,8 @@ class AlertSettings:
             raise AlertConfigError("ALERTS_COOLDOWN_SECONDS must be between 0 and 7 days.")
         if self.price_csv_dir is not None and not isinstance(self.price_csv_dir, Path):
             raise AlertConfigError("ALERTS_PRICE_CSV_DIR must be a filesystem path.")
+        if type(self.nyse_hours_only) is not bool:
+            raise AlertConfigError("ALERTS_NYSE_HOURS_ONLY must be true or false.")
         if self.owner_chat_id is not None:
             parse_owner_chat_id(self.owner_chat_id)
 
@@ -167,5 +170,6 @@ class AlertSettings:
             low_quantile=_number(source, "ALERTS_LOW_QUANTILE", 0.10),
             high_quantile=_number(source, "ALERTS_HIGH_QUANTILE", 0.90),
             price_csv_dir=Path(csv_raw) if csv_raw else None,
+            nyse_hours_only=_flag(source, "ALERTS_NYSE_HOURS_ONLY", True),
             owner_chat_id=owner,
         )

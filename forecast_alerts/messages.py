@@ -26,9 +26,10 @@ def format_alert(signal: Signal) -> str:
         f"إشارة مرشحة: {side}",
         f"الرمز: {signal.symbol}",
         f"الأفق: {signal.horizon} خطوة",
-        f"آخر سعر: {signal.last_price:.2f}",
+        "السوق: NYSE — America/New_York",
+        f"آخر سعر: {signal.last_price:.2f} USD",
         f"الحركة المتوقعة: {move:+.2f}%",
-        f"النطاق: {signal.lower_price:.2f} – {signal.upper_price:.2f}",
+        f"النطاق: {signal.lower_price:.2f} – {signal.upper_price:.2f} USD",
         DISCLAIMER_AR,
         DISCLAIMER_EN,
     ]
