@@ -18,6 +18,7 @@ class ForecastResult:
     signal: str
     confidence: float
     expected_return: float
+    currency: str = "USD"
     disclaimer: str = DISCLAIMER
 
     def as_dict(self) -> dict:
@@ -32,6 +33,7 @@ class ForecastResult:
             "signal": self.signal,
             "confidence": self.confidence,
             "expected_return": self.expected_return,
+            "currency": self.currency,
             "disclaimer": self.disclaimer,
             "executed": False,
         }

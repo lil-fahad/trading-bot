@@ -169,10 +169,8 @@ class TimesFMAdapter:
 def _timesfm_config():
     try:
         import timesfm
-    except ImportError as exc:
-        raise ForecastDependencyError(
-            "TimesFM is not installed. Install requirements-timesfm.txt on a host with enough RAM."
-        ) from exc
+    except ImportError:
+        return None
     return timesfm.ForecastConfig(
         max_context=MAX_CONTEXT,
         max_horizon=MAX_HORIZON,

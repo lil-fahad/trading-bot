@@ -1,4 +1,4 @@
-"""Fine-tune hook for Chronos-Bolt on local Saudi CSVs.
+"""Fine-tune hook for Chronos-Bolt on local US daily CSVs (AAPL, MSFT, NVDA, and so on).
 
 The default artifact is a few SGD steps of a residual head. Optional weight
 updates run only when the caller passes a trainer or `--update-weights`.
@@ -88,7 +88,7 @@ def run_finetune(
     lr: float = 0.05,
     min_context: int = 40,
     context_length: int = 64,
-    market: str = "saudi",
+    market: str = "us",
     holidays: set[str] | None = None,
     trainer=None,
 ) -> dict:

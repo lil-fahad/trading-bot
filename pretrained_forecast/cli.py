@@ -24,7 +24,7 @@ def main(argv: list[str] | None = None) -> int:
     evaluate.add_argument("--finetuned", type=Path)
     evaluate.add_argument("--cache-dir", type=Path, default=Path("models/pretrained"))
     evaluate.add_argument("--allow-download", action="store_true")
-    finetune = commands.add_parser("finetune", help="Fit a holdout-safe Chronos-Bolt residual on a local CSV.")
+    finetune = commands.add_parser("finetune", help="Fit a holdout-safe Chronos-Bolt residual on a local US daily CSV.")
     _add_csv_args(finetune)
     finetune.add_argument("--output", type=Path, required=True)
     finetune.add_argument("--horizon", type=int, default=5)
@@ -35,6 +35,10 @@ def main(argv: list[str] | None = None) -> int:
     finetune.add_argument("--context", type=int, default=64)
     finetune.add_argument("--update-weights", action="store_true")
     finetune.add_argument("--cache-dir", type=Path, default=Path("models/pretrained"))
+    fetch = commands.add_parser("fetch", help="Save public US daily bars (Stooq or yfinance) to a CSV. Not used by the bot.")
+    fetch.add_argument("--symbol", required=True, help="US ticker such as AAPL, MSFT, or NVDA")
+    fetch.add_argument("--source", choices=("stooq", "yfinance"), default="stooq")
+    fetch.add_argument("--output", type=Path, required=True)
     download = commands.add_parser("download", help="Fetch pinned weights into the cache. Not used by the bot.")
     download.add_argument("--model", choices=("chronos-bolt-tiny", "timesfm-2.5"), default="chronos-bolt-tiny")
     download.add_argument("--cache-dir", type=Path, default=Path("models/pretrained"))
@@ -45,6 +49,8 @@ def main(argv: list[str] | None = None) -> int:
             return _evaluate(args)
         if args.command == "finetune":
             return _finetune(args)
+        if args.command == "fetch":
+            return _fetch(args)
         return _download(args)
     except ForecastError as exc:
         print(str(exc), file=sys.stderr)
@@ -54,7 +60,7 @@ def main(argv: list[str] | None = None) -> int:
 def _add_csv_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--csv", type=Path, required=True)
     parser.add_argument("--symbol")
-    parser.add_argument("--market", choices=("saudi", "us"), default="saudi")
+    parser.add_argument("--market", choices=("us",), default="us", help="NYSE cash calendar. Prices are USD.")
     parser.add_argument("--holidays", type=Path)
 
 
@@ -106,6 +112,15 @@ def _finetune(args) -> int:
         f"Wrote {args.output / 'residual.json'} apply_on={artifact['apply_on']} "
         f"samples={artifact['residual_samples']} holdout_start={artifact['holdout_start_date']}"
     )
+    print(DISCLAIMER)
+    return 0
+
+
+def _fetch(args) -> int:
+    from .us_data import fetch_us_daily, write_bars_csv
+    rows = fetch_us_daily(args.symbol, args.source)
+    write_bars_csv(args.output, rows)
+    print(f"Wrote {len(rows)} US daily bars for {rows[0]['symbol']} to {args.output}.")
     print(DISCLAIMER)
     return 0
 

@@ -69,4 +69,38 @@ The service `fahad-options-ai` on Railway currently builds `lil-fahad/Fahad`, br
 AI_TEST_SOURCE=/tmp/bot-src python3 -m pytest tests
 ```
 
-After the source parts are rebuilt, `python3 -m pytest tests` unpacks them and runs the same tests.
+After the source parts are rebuilt, `python3 -m pytest tests` unpacks them and runs the same tests. The container workflow runs that pytest step on pull requests. It does not deploy unless you start the workflow by hand with deploy enabled.
+
+## Read-only US stock forecast
+
+`pretrained_forecast` scores US cash equities in USD on the NYSE calendar (weekends and full-day holidays such as New Year's Day, MLK Day, Good Friday, Memorial Day, Juneteenth, Independence Day, Labor Day, Thanksgiving, and Christmas). It does not vote in the options ensemble, does not stage a paper trade, and does not call a broker. `PRETRAINED_FORECAST_ENABLED` defaults to `false`. The owner command is `/pforecast` and the owner-chat tool is `pretrained_forecast`. Both return a signal only.
+
+The default checkpoint is [`amazon/chronos-bolt-tiny`](https://huggingface.co/amazon/chronos-bolt-tiny), revision `a0e552de83495b5c28c14c71c374f3e33280b340`, Apache-2.0, 8,652,672 parameters, about 33 MB of fp32 weights. It is the CPU model that fits a host with about 1 GB of RAM when the larger options ensemble stays off. Chronos-2 (120M) and the options TimesFM voter are the existing ensemble and need more memory. Chronos-Bolt small is 48M and leaves less room once PyTorch is loaded. Salesforce Moirai 2.0 is CC-BY-NC-4.0. TimesFM 3.0 weights are non-commercial. IBM Granite TinyTimeMixer is smaller but does not emit the native quantile head this API returns.
+
+Google TimesFM 2.5 ([`google/timesfm-2.5-200m-pytorch`](https://huggingface.co/google/timesfm-2.5-200m-pytorch), revision `1d952420fba87f3c6dee4f240de0f1a0fbc790e3`, Apache-2.0, about 231M parameters and 880 MB of fp32 weights) is an optional comparison adapter behind the same `forecast(prices, horizon)` interface. Do not load it on a 1 GB host. A Temporal Fusion Transformer is a future option only: it is trained per dataset and is not bundled.
+
+```bash
+pip install -r requirements-pretrained.txt
+# optional comparison model, not for a 1 GB host:
+# pip install -r requirements-timesfm.txt
+# optional Yahoo downloader; Stooq needs no extra package:
+# pip install yfinance
+
+python -m pretrained_forecast fetch --symbol AAPL --source stooq --output data/AAPL.csv
+python -m pretrained_forecast fetch --symbol MSFT --source yfinance --output data/MSFT.csv
+python -m pretrained_forecast finetune --csv data/AAPL.csv --symbol AAPL --output models/aapl-residual --steps 20
+python -m pretrained_forecast evaluate --csv data/AAPL.csv --symbol AAPL --horizons 1,5 --output report.md
+```
+
+`fetch` writes public daily bars (Stooq or yfinance). `finetune` fits a small residual head on indicator features using only sessions before a strict holdout. `--update-weights` runs a few CPU Adam steps on Chronos-Bolt tiny and is not part of CI. `evaluate` walks forward over naive, Chronos-Bolt, a fine-tuned Chronos artifact when one is present, and TimesFM, and skips anything that is not installed. It does not download weights unless you pass `--allow-download`.
+
+Enable the live path only when you want owner-chat signals:
+
+```bash
+PRETRAINED_FORECAST_ENABLED=false
+PRETRAINED_FORECAST_DEVICE=cpu
+PRETRAINED_FORECAST_MODEL=chronos-bolt-tiny
+PRETRAINED_FORECAST_CACHE_DIR=/data/models/pretrained
+```
+
+Not financial advice. Forecasts and signals do not place trades, move money, or submit orders. Paper contracts in this bot still require the existing owner confirmation.

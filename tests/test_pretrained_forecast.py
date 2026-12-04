@@ -27,6 +27,7 @@ from pretrained_forecast.evaluate import build_predictors, comparison, naive_med
 from pretrained_forecast.finetune import iter_train_windows, run_finetune
 from pretrained_forecast.indicators import bollinger, covariates, macd, rsi
 from pretrained_forecast.preprocess import clean_context, is_session, low_liquidity_flags, session_frame
+from pretrained_forecast.us_data import parse_daily_bars, stooq_symbol
 from pretrained_forecast.residual import fit_residual_head
 from pretrained_forecast.settings import TIMESFM_MODEL_ID, TIMESFM_REVISION
 
@@ -235,18 +236,24 @@ def test_indicators_have_no_lookahead_and_known_edges():
         assert covariates(prefix)[index] == full_cov[index]
 
 
-def test_gap_fill_winsor_and_liquidity_are_causal():
+def test_nyse_calendar_gap_fill_and_causal_cleaning():
     rows = [
-        {"date": "2024-01-07", "close": 10, "volume": 1000},
-        {"date": "2024-01-11", "close": 12, "volume": 500},
-        {"date": "2024-01-12", "close": 99, "volume": 5},
+        {"date": "2024-01-08", "close": 180, "volume": 1_000_000, "symbol": "AAPL"},
+        {"date": "2024-01-09", "close": 181, "volume": 900_000, "symbol": "AAPL"},
+        {"date": "2024-01-11", "close": 182, "volume": 800_000, "symbol": "AAPL"},
+        {"date": "2024-01-12", "close": 183, "volume": 850_000, "symbol": "AAPL"},
+        {"date": "2024-01-13", "close": 999, "volume": 1, "symbol": "AAPL"},
     ]
-    frame = session_frame(rows, market="saudi")
-    assert frame.dates == ("2024-01-07", "2024-01-08", "2024-01-09", "2024-01-10", "2024-01-11")
-    assert frame.closes == (10, 10, 10, 10, 12)
-    assert frame.filled == (False, True, True, True, False)
-    assert frame.low_liquidity[1] is True
-    assert frame.low_liquidity[0] is False
+    frame = session_frame(rows)
+    assert frame.dates == ("2024-01-08", "2024-01-09", "2024-01-10", "2024-01-11", "2024-01-12")
+    assert frame.closes[2] == 181
+    assert frame.filled == (False, False, True, False, False)
+    holiday = session_frame([
+        {"date": "2024-01-12", "close": 185, "volume": 1, "symbol": "MSFT"},
+        {"date": "2024-01-16", "close": 186, "volume": 1, "symbol": "MSFT"},
+    ])
+    assert holiday.dates == ("2024-01-12", "2024-01-16")
+    assert frame.low_liquidity[2] is True
     volumes = [100.0, 100.0, 0.0, 100.0]
     assert low_liquidity_flags(volumes + [100000.0])[:4] == low_liquidity_flags(volumes)
     prefix = [100.0] * 10
@@ -258,15 +265,31 @@ def test_gap_fill_winsor_and_liquidity_are_causal():
     assert max(cleaned.prices[:-1]) < 10000
     mutated = spiked[:-1] + [50.0]
     assert clean_context(spiked[:-1]).prices == clean_context(mutated[:10]).prices
-    assert is_session(date(2024, 1, 5), "saudi") is False
-    assert is_session(date(2024, 1, 7), "saudi") is True
+    assert is_session(date(2024, 1, 1)) is False
+    assert is_session(date(2024, 1, 6)) is False
+    assert is_session(date(2024, 1, 8)) is True
+    assert is_session(date(2024, 1, 15)) is False
+    assert is_session(date(2024, 3, 29)) is False
+    assert is_session(date(2024, 11, 28)) is False
+    assert is_session(date(2024, 12, 25)) is False
+    assert is_session(date(2021, 7, 5)) is False
+    assert is_session(date(2021, 6, 18)) is True
+    with pytest.raises(Exception):
+        is_session(date(2024, 1, 8), market="other")
+    bars = parse_daily_bars(
+        "Date,Open,High,Low,Close,Volume\n2024-01-08,180,182,179,181,1000\n",
+        "aapl",
+    )
+    assert bars[0]["symbol"] == "AAPL"
+    assert bars[0]["close"] == "181"
+    assert stooq_symbol("NVDA") == "nvda.us"
 
 
 def test_residual_step_and_holdout_does_not_change_weights():
     assert fit_residual_head([((0.0, 0.0, 0.0), 1.0)], steps=1, lr=0.5)[0] == pytest.approx(0.5)
-    rows = _saudi_rows(80)
+    rows = _us_rows(80, "AAPL")
     trainer = RecordingTrainer()
-    artifact = run_finetune(rows, symbol="2222", output=Path("/tmp/pf-ft-a"), horizon=5,
+    artifact = run_finetune(rows, symbol="AAPL", output=Path("/tmp/pf-ft-a"), horizon=5,
                             holdout_sessions=15, steps=5, lr=0.05, min_context=40, trainer=trainer)
     leaked = [index for target in trainer.targets for index in range(len(target))]
     assert trainer.targets
@@ -277,7 +300,7 @@ def test_residual_step_and_holdout_does_not_change_weights():
     changed = [dict(row) for row in rows]
     for row in changed[65:]:
         row["close"] = float(row["close"]) + 25
-    again = run_finetune(changed, symbol="2222", output=Path("/tmp/pf-ft-b"), horizon=5,
+    again = run_finetune(changed, symbol="AAPL", output=Path("/tmp/pf-ft-b"), horizon=5,
                          holdout_sessions=15, steps=5, lr=0.05, min_context=40, trainer=RecordingTrainer())
     assert again["weights"] == artifact["weights"]
     assert artifact["apply_on"] == "chronos-bolt"
@@ -286,7 +309,7 @@ def test_residual_step_and_holdout_does_not_change_weights():
 
 def test_walk_forward_naive_and_skipped_models(tmp_path):
     prices = [float(index) for index in range(1, 11)]
-    report = comparison({"RAMP": prices}, [1], {"naive": naive_median}, min_context=5, step=1)
+    report = comparison({"AAPL": prices}, [1], {"naive": naive_median}, min_context=5, step=1)
     assert report["rows"][0]["n"] == 5
     assert report["rows"][0]["mae"] == pytest.approx(1)
     assert report["rows"][0]["rmse"] == pytest.approx(1)
@@ -297,16 +320,17 @@ def test_walk_forward_naive_and_skipped_models(tmp_path):
     assert "Not financial advice" in text
     assert FUTURE_MODEL
     csv_path = tmp_path / "prices.csv"
-    _write_csv(csv_path, _saudi_rows(30))
+    _write_csv(csv_path, _us_rows(30, "MSFT"))
     from pretrained_forecast.cli import main
-    assert main(["evaluate", "--csv", str(csv_path), "--symbol", "2222", "--horizons", "1",
+    assert main(["evaluate", "--csv", str(csv_path), "--symbol", "MSFT", "--horizons", "1",
                  "--min-context", "16", "--output", str(tmp_path / "out.md"),
                  "--json", str(tmp_path / "out.json")]) == 0
     saved = json.loads((tmp_path / "out.json").read_text(encoding="utf-8"))
     assert saved["rows"][0]["model"] == "naive"
+    assert saved["rows"][0]["symbol"] == "MSFT"
     assert any(item["model"] == "timesfm" for item in saved["skipped"])
     output = tmp_path / "ft"
-    assert main(["finetune", "--csv", str(csv_path), "--symbol", "2222", "--output", str(output),
+    assert main(["finetune", "--csv", str(csv_path), "--symbol", "MSFT", "--output", str(output),
                  "--holdout-sessions", "8", "--min-context", "12", "--steps", "3", "--horizon", "2"]) == 0
     artifact = json.loads((output / "residual.json").read_text(encoding="utf-8"))
     assert artifact["apply_on"] == "naive"
@@ -344,19 +368,19 @@ def test_archive_matches_reviewable_package():
     assert archived == live
 
 
-def _saudi_rows(count: int) -> list[dict]:
+def _us_rows(count: int, symbol: str) -> list[dict]:
     rows = []
-    day = date(2024, 1, 7)
-    price = 30.0
+    day = date(2024, 1, 8)
+    price = 180.0
     produced = 0
     while produced < count:
-        if is_session(day, "saudi"):
+        if is_session(day):
             price += 0.15 + (produced % 5) * 0.02
             rows.append({
                 "date": day.isoformat(),
-                "symbol": "2222",
+                "symbol": symbol,
                 "close": round(price, 4),
-                "volume": 1000 + produced * 10,
+                "volume": 1_000_000 + produced * 1000,
             })
             produced += 1
         day += timedelta(days=1)
