@@ -1,0 +1,13 @@
+# Example for an Oracle Cloud Always Free VM.
+# No ports are published. The bot long-polls Telegram outbound.
+services:
+  trading-bot:
+    image: ${TRADING_BOT_IMAGE:-ghcr.io/lil-fahad/trading-bot:latest}
+    restart: unless-stopped
+    env_file:
+      - .env
+    volumes:
+      - trading-bot-data:/data
+
+volumes:
+  trading-bot-data:

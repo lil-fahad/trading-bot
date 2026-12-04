@@ -1,0 +1,53 @@
+import hashlib
+import pathlib
+import re
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+
+
+def test_image_is_a_poller_without_a_port():
+    dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+    assert "EXPOSE" not in dockerfile
+    assert 'CMD ["python", "-m", "telegram_bridge.worker"]' in dockerfile
+    compose = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
+    assert "unless-stopped" in compose
+    assert "ports:" not in compose
+    assert "/data" in compose
+    ignore = (ROOT / ".dockerignore").read_text(encoding="utf-8")
+    assert ".env" in ignore
+
+
+def test_workflow_builds_ghcr_and_keeps_deploy_off():
+    workflow = (ROOT / ".github/workflows/container.yml").read_text(encoding="utf-8")
+    assert "ghcr.io/lil-fahad/trading-bot" in workflow
+    assert "packages: write" in workflow
+    assert "secrets.GITHUB_TOKEN" in workflow
+    assert "github.event_name != 'pull_request'" in workflow
+    assert "github.event.inputs.deploy == 'true'" in workflow
+    assert "DEPLOY_HOST" in workflow and "DEPLOY_USER" in workflow and "DEPLOY_SSH_KEY" in workflow
+    assert "Oracle Cloud" in workflow
+    assert "set -x" not in workflow
+    assert "echo \"$TELEGRAM_BOT_TOKEN\"" not in workflow
+    assert "echo \"$AI_API_KEY\"" not in workflow
+    assert "echo \"$SECRET_XAI_API_KEY\"" not in workflow
+    assert "chmod 600" in workflow
+    assert "docker compose up -d" in workflow
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    example = (ROOT / ".env.example").read_text(encoding="utf-8")
+    assert "grok-4.7" in readme
+    assert "https://api.x.ai/v1" in readme
+    assert "console.x.ai" in readme
+    assert "Oracle Cloud Always Free" in readme
+    assert "XAI_API_KEY" in example
+
+
+def test_source_part_checksums_match_the_dockerfile():
+    dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+    hashes = re.findall(r"[0-9a-f]{64}", dockerfile)
+    assert len(hashes) == 2
+    parts = sorted(ROOT.glob("source.part.*"))
+    assert [path.name for path in parts] == [f"source.part.{i:02d}" for i in range(11)]
+    encoded = "".join(path.read_text().strip() for path in parts)
+    assert hashlib.sha256(encoded.encode()).hexdigest() == hashes[0]
+    raw = __import__("base64").b64decode(encoded, validate=True)
+    assert hashlib.sha256(raw).hexdigest() == hashes[1]

@@ -1,0 +1,149 @@
+name: container
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: SSH-deploy to the Oracle Cloud VM
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: trading-bot-container-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: ${{ github.event_name != 'pull_request' }}
+          provenance: false
+          sbom: false
+          tags: |
+            ghcr.io/lil-fahad/trading-bot:${{ github.sha }}
+            ghcr.io/lil-fahad/trading-bot:latest
+
+  gate:
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.deploy == 'true'
+    runs-on: ubuntu-latest
+    outputs:
+      ready: ${{ steps.check.outputs.ready }}
+    steps:
+      - id: check
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -n "$DEPLOY_HOST" ] && [ -n "$DEPLOY_USER" ] && [ -n "$DEPLOY_SSH_KEY" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "Deploy skipped: DEPLOY_HOST, DEPLOY_USER, and DEPLOY_SSH_KEY must all exist."
+          fi
+
+  deploy:
+    needs: [build, gate]
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.deploy == 'true' && needs.gate.outputs.ready == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Deploy on the Oracle Cloud VM
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_OWNER_CHAT_ID: ${{ secrets.TELEGRAM_OWNER_CHAT_ID }}
+          SECRET_AI_API_KEY: ${{ secrets.AI_API_KEY }}
+          SECRET_XAI_API_KEY: ${{ secrets.XAI_API_KEY }}
+          AI_BASE_URL: ${{ secrets.AI_BASE_URL }}
+          AI_MODEL: ${{ secrets.AI_MODEL }}
+          SAHM_API_URL: ${{ secrets.SAHM_API_URL }}
+          SAHM_API_KEY: ${{ secrets.SAHM_API_KEY }}
+          TELEGRAM_BOT_USERNAME: ${{ secrets.TELEGRAM_BOT_USERNAME }}
+          OPTIONS_MODELS_ENABLED: ${{ secrets.OPTIONS_MODELS_ENABLED }}
+          OPTIONS_MODEL_DEVICE: ${{ secrets.OPTIONS_MODEL_DEVICE }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IMAGE: ghcr.io/lil-fahad/trading-bot:${{ github.sha }}
+        run: |
+          set -euo pipefail
+          umask 077
+          if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_OWNER_CHAT_ID" ]; then
+            echo "TELEGRAM_BOT_TOKEN and TELEGRAM_OWNER_CHAT_ID must exist as Actions secrets." >&2
+            exit 1
+          fi
+          mkdir -p "$HOME/.ssh"
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$HOME/.ssh/id_deploy"
+          chmod 600 "$HOME/.ssh/id_deploy"
+          ssh_base=(ssh -i "$HOME/.ssh/id_deploy" -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$HOME/.ssh/known_hosts")
+          remote="${DEPLOY_USER}@${DEPLOY_HOST}"
+          "${ssh_base[@]}" "$remote" "install -d -m 700 /opt/trading-bot"
+
+          envfile=$(mktemp)
+          chmod 600 "$envfile"
+          write_line() {
+            name=$1
+            value=$2
+            case "$value" in
+              *$'\n'*|*$'\r'*)
+                echo "Refusing ${name}: the secret must be a single line." >&2
+                exit 1
+                ;;
+            esac
+            escaped=${value//\\/\\\\}
+            escaped=${escaped//\"/\\\"}
+            escaped=${escaped//\$/\\$}
+            printf '%s="%s"\n' "$name" "$escaped" >> "$envfile"
+          }
+          write_line TELEGRAM_BOT_TOKEN "$TELEGRAM_BOT_TOKEN"
+          write_line TELEGRAM_OWNER_CHAT_ID "$TELEGRAM_OWNER_CHAT_ID"
+          ai_key=$SECRET_AI_API_KEY
+          if [ -z "$ai_key" ]; then
+            ai_key=$SECRET_XAI_API_KEY
+          fi
+          if [ -n "$ai_key" ]; then
+            write_line AI_API_KEY "$ai_key"
+          fi
+          if [ -n "$AI_BASE_URL" ]; then write_line AI_BASE_URL "$AI_BASE_URL"; fi
+          if [ -n "$AI_MODEL" ]; then write_line AI_MODEL "$AI_MODEL"; fi
+          if [ -n "$SAHM_API_URL" ]; then write_line SAHM_API_URL "$SAHM_API_URL"; fi
+          if [ -n "$SAHM_API_KEY" ]; then write_line SAHM_API_KEY "$SAHM_API_KEY"; fi
+          if [ -n "$TELEGRAM_BOT_USERNAME" ]; then write_line TELEGRAM_BOT_USERNAME "$TELEGRAM_BOT_USERNAME"; fi
+          if [ -n "$OPTIONS_MODELS_ENABLED" ]; then write_line OPTIONS_MODELS_ENABLED "$OPTIONS_MODELS_ENABLED"; fi
+          if [ -n "$OPTIONS_MODEL_DEVICE" ]; then write_line OPTIONS_MODEL_DEVICE "$OPTIONS_MODEL_DEVICE"; fi
+          write_line TRADING_BOT_IMAGE "$IMAGE"
+
+          scp -i "$HOME/.ssh/id_deploy" -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
+            "$envfile" "$remote:/opt/trading-bot/.env"
+          scp -i "$HOME/.ssh/id_deploy" -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
+            docker-compose.yml "$remote:/opt/trading-bot/docker-compose.yml"
+          rm -f "$envfile"
+          printf '%s' "$GHCR_TOKEN" | "${ssh_base[@]}" "$remote" "chmod 600 /opt/trading-bot/.env && umask 077 && cat > /opt/trading-bot/.ghcr && chmod 600 /opt/trading-bot/.ghcr && docker login ghcr.io -u ${GITHUB_ACTOR} --password-stdin < /opt/trading-bot/.ghcr && rm -f /opt/trading-bot/.ghcr && cd /opt/trading-bot && docker compose pull && docker compose up -d --remove-orphans"
+          rm -f "$HOME/.ssh/id_deploy"

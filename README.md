@@ -1,15 +1,72 @@
-# Fahad Telegram Options AI v6 — Railway deployment
+# Fahad Telegram Options AI v6
 
-Deployment repository for the SPY/SPX options PAPER Telegram bot.
+SPY/SPX options paper bot for one Telegram owner. It can still answer slash commands, and the owner can also write ordinary Arabic or English. Free text goes to xAI Grok. The model can read quotes, forecasts, scans, the paper book, and P&L. It cannot place a real order or move money. A paper contract is recorded only after the owner confirms it.
 
-This repository contains no Telegram token, chat ID, broker credential, private config, SQLite database, or model weights. Railway secrets must be configured as service variables.
+This repository does not contain a Telegram token, an xAI key, a chat id, or a database. The application source is the checksummed `source.part.00`–`source.part.10` archive. The Dockerfile verifies those checksums and unpacks them.
 
-Required Railway variables:
+## Chat
+
+Messages that are not slash commands are answered only in `TELEGRAM_OWNER_CHAT_ID`. Other chats are ignored. `/optionsstatus`, `/optionson`, `/optionpnl`, and the rest of the existing commands stay on the command path.
+
+Grok is called with OpenAI-compatible Chat Completions (`POST /v1/chat/completions`) and tool calling. The default model is `grok-4.7`. If no key is set, the bot says that chat is not configured and commands still work.
+
+The key is `AI_API_KEY` from [console.x.ai](https://console.x.ai/). `XAI_API_KEY` is read only when `AI_API_KEY` is empty. Replies use the figures tools return. A paper trade the model proposes stays pending until the owner sends `نعم` or `yes`, or taps the confirmation button.
+
+## Environment
+
+| Variable | Required | Default |
+| --- | --- | --- |
+| `TELEGRAM_BOT_TOKEN` | yes | |
+| `TELEGRAM_OWNER_CHAT_ID` | yes | |
+| `AI_API_KEY` | no | empty (chat disabled) |
+| `XAI_API_KEY` | no | alias used only when `AI_API_KEY` is empty |
+| `AI_BASE_URL` | no | `https://api.x.ai/v1` |
+| `AI_MODEL` | no | `grok-4.7` |
+| `SAHM_API_URL` | no | empty; set together with `SAHM_API_KEY` |
+| `SAHM_API_KEY` | no | empty; sent only as `X-API-Key` to read-only `/v1` routes |
+| `TELEGRAM_BOT_USERNAME` | no | `Lil_fahad_bot` |
+| `OPTIONS_MODELS_ENABLED` | no | `false` |
+| `OPTIONS_MODEL_DEVICE` | no | `auto` |
+
+See `.env.example`. Do not commit filled-in values.
+
+## Hosting
+
+The image is a long-polling worker. It does not listen on a port. Build it with the Dockerfile. `docker-compose.yml` keeps SQLite and the generated config on a volume at `/data` and restarts unless stopped.
+
+`.github/workflows/container.yml` builds on pull requests. On a push to `main`, and on a manual run, it pushes `ghcr.io/lil-fahad/trading-bot:<sha>` and `:latest` with `GITHUB_TOKEN` (`packages: write`).
+
+The deploy job is off unless you run the workflow yourself with **deploy** set to true, and these Actions secrets exist:
+
+- `DEPLOY_HOST` — Oracle Cloud Always Free VM address
+- `DEPLOY_USER` — SSH user that can run Docker
+- `DEPLOY_SSH_KEY` — private key for that user
+
+It also needs:
+
 - `TELEGRAM_BOT_TOKEN`
 - `TELEGRAM_OWNER_CHAT_ID`
 
-Attach a persistent volume at `/data`.
+Optional Actions secrets, written only when set:
 
-The first smoke test keeps `OPTIONS_MODELS_ENABLED=false`. After deployment, use Telegram commands `/optionsstatus`, `/optionson`, and `/optionpnl`.
+- `AI_API_KEY` or `XAI_API_KEY` — the file on the VM receives `AI_API_KEY`. If both secrets are set, `AI_API_KEY` wins.
+- `AI_BASE_URL`
+- `AI_MODEL`
+- `SAHM_API_URL` and `SAHM_API_KEY`
+- `TELEGRAM_BOT_USERNAME`
+- `OPTIONS_MODELS_ENABLED`
+- `OPTIONS_MODEL_DEVICE`
 
-This version is PAPER simulation only; it does not place real option orders.
+The job writes `/opt/trading-bot/.env` with mode `600`, pulls the image, and runs Compose. It does not print secret values. Nothing in this repo deploys on its own.
+
+On the VM, install Docker Engine and the Compose plugin, put the deploy user in the `docker` group, and leave inbound ports closed. The bot only needs outbound HTTPS to Telegram, `api.x.ai`, and the Sahm host if you use it. Remove any Telegram webhook so long polling can run.
+
+The service `fahad-options-ai` on Railway currently builds `lil-fahad/Fahad`, branch `railway-options-ai-v6`, folder `telegram-options-ai-v6`. That tree is not this repo. Merging here does not change that Railway service. To run this version, use the image above on the Oracle VM (or point a different host at this Dockerfile). This change does not modify `lil-fahad/Fahad`.
+
+## Checks
+
+```bash
+AI_TEST_SOURCE=/tmp/bot-src python3 -m pytest tests
+```
+
+After the source parts are rebuilt, `python3 -m pytest tests` unpacks them and runs the same tests.
