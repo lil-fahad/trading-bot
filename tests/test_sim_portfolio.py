@@ -28,6 +28,14 @@ from sim_portfolio import (  # noqa: E402
     signals_from_forecaster,
 )
 from sim_portfolio.engine import simulate  # noqa: E402
+from sim_portfolio.market import (  # noqa: E402
+    CURRENCY,
+    EXCHANGE,
+    TIMEZONE,
+    is_nyse_session,
+    nyse_calendar,
+    nyse_sessions,
+)
 from sim_portfolio.metrics import max_drawdown, sharpe_ratio, win_rate  # noqa: E402
 from sim_portfolio.__main__ import main  # noqa: E402
 
@@ -501,6 +509,45 @@ class ValidationTests(unittest.TestCase):
             SimConfig(fill_rule="market")
         with self.assertRaises(SimPortfolioError):
             signal_from_mapping({"symbol": "AAA", "as_of": "2024-01-02", "signal": "sideways"})
+
+
+class NyseCalendarTests(unittest.TestCase):
+    def test_identity_is_us_equities(self):
+        self.assertEqual(EXCHANGE, "NYSE")
+        self.assertEqual(TIMEZONE, "America/New_York")
+        self.assertEqual(CURRENCY, "USD")
+        calendar = nyse_calendar()
+        self.assertEqual(calendar.name, "NYSE")
+        self.assertEqual(getattr(calendar.tz, "key", str(calendar.tz)), "America/New_York")
+
+    def test_sessions_follow_the_nyse_calendar(self):
+        self.assertTrue(is_nyse_session(date(2024, 1, 2)))
+        self.assertTrue(is_nyse_session(date(2024, 1, 5)))
+        self.assertFalse(is_nyse_session(date(2024, 1, 1)))
+        self.assertFalse(is_nyse_session(date(2024, 1, 6)))
+        self.assertFalse(is_nyse_session(date(2024, 1, 7)))
+        self.assertFalse(is_nyse_session(date(2024, 1, 15)))
+        self.assertFalse(is_nyse_session(date(2024, 11, 28)))
+        self.assertTrue(is_nyse_session(date(2024, 11, 29)))
+        self.assertEqual(
+            nyse_sessions(date(2024, 1, 5), date(2024, 1, 8)),
+            [date(2024, 1, 5), date(2024, 1, 8)],
+        )
+
+    def test_open_and_early_close_use_new_york_time(self):
+        calendar = nyse_calendar()
+        regular = calendar.schedule(start_date="2024-01-02", end_date="2024-01-02")
+        opened = regular["market_open"].iloc[0].tz_convert(TIMEZONE)
+        closed = regular["market_close"].iloc[0].tz_convert(TIMEZONE)
+        self.assertEqual(opened.date(), date(2024, 1, 2))
+        self.assertEqual((opened.hour, opened.minute), (9, 30))
+        self.assertEqual((closed.hour, closed.minute), (16, 0))
+        self.assertEqual(getattr(opened.tzinfo, "key", str(opened.tzinfo)), TIMEZONE)
+
+        early = calendar.schedule(start_date="2024-11-29", end_date="2024-11-29")
+        early_close = early["market_close"].iloc[0].tz_convert(TIMEZONE)
+        self.assertEqual(early_close.date(), date(2024, 11, 29))
+        self.assertEqual((early_close.hour, early_close.minute), (13, 0))
 
 
 if __name__ == "__main__":
