@@ -1,0 +1,4 @@
+# Optional TimesFM 2.5 comparison adapter. Apache-2.0 weights.
+# About 231M parameters and ~880 MB of fp32 weights. Do not install this on a
+# 1 GB RAM host. The bot does not install it, and it never sends orders.
+timesfm[torch]==2.0.2
