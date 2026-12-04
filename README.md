@@ -8,7 +8,7 @@ This repository does not contain a Telegram token, a Gemini key, a chat id, or a
 
 Messages that are not slash commands are answered only in `TELEGRAM_OWNER_CHAT_ID`. Other chats are ignored. `/optionsstatus`, `/optionson`, `/optionpnl`, and the rest of the existing commands stay on the command path.
 
-Gemini is called with OpenAI-compatible Chat Completions (`POST /v1/chat/completions`) and tool calling. The default model is `gemini-flash-latest`. Set `AI_MODEL=gemini-3.8-flash` when you want that pinned release instead of the floating alias. If no key is set, the bot says that chat is not configured and commands still work.
+Gemini is called with OpenAI-compatible Chat Completions (`POST /v1/chat/completions`) and tool calling. The default model is `gemini-flash-lite-latest`. Set `AI_MODEL=gemini-3.5-flash-lite` when you want that pinned release instead of the floating alias. If no key is set, or the model does not answer within 30 seconds, the bot says so in Arabic and points at the slash commands, which still work.
 
 The key is `AI_API_KEY` from [Google AI Studio](https://aistudio.google.com/apikey). `GEMINI_API_KEY` is read only when `AI_API_KEY` is empty. The process never has a key built in. Replies use the figures tools return. A paper trade the model proposes stays pending until the owner sends `نعم` or `yes`, or taps the confirmation button.
 
@@ -21,7 +21,7 @@ The key is `AI_API_KEY` from [Google AI Studio](https://aistudio.google.com/apik
 | `AI_API_KEY` | no | empty (chat disabled) |
 | `GEMINI_API_KEY` | no | alias used only when `AI_API_KEY` is empty |
 | `AI_BASE_URL` | no | `https://generativelanguage.googleapis.com/v1beta/openai/` |
-| `AI_MODEL` | no | `gemini-flash-latest` (pin with `gemini-3.8-flash`) |
+| `AI_MODEL` | no | `gemini-flash-lite-latest` (pin with `gemini-3.5-flash-lite`) |
 | `SAHM_API_URL` | no | empty; set together with `SAHM_API_KEY` |
 | `SAHM_API_KEY` | no | empty; sent only as `X-API-Key` to read-only `/v1` routes |
 | `TELEGRAM_BOT_USERNAME` | no | `Lil_fahad_bot` |

@@ -8,13 +8,17 @@ import pytest
 
 from telegram_bridge.ai_chat import (
     ChatWorker,
+    _assistant_message,
+    _tool_calls,
     classify_update,
     is_cancellation,
     is_confirmation,
 )
 from telegram_bridge.ai_settings import (
+    AI_HTTP_TIMEOUT,
     DEFAULT_AI_BASE_URL,
     DEFAULT_AI_MODEL,
+    MODEL_ERROR_REPLY,
     NOT_CONFIGURED_REPLY,
     ai_api_key_from_env,
 )
@@ -121,7 +125,10 @@ def bridge_for(tmp_path, **config_overrides):
 
 def test_defaults_and_key_alias():
     assert DEFAULT_AI_BASE_URL == "https://generativelanguage.googleapis.com/v1beta/openai/"
-    assert DEFAULT_AI_MODEL == "gemini-flash-latest"
+    assert DEFAULT_AI_MODEL == "gemini-flash-lite-latest"
+    assert AI_HTTP_TIMEOUT == 30
+    assert "/optionsstatus" in MODEL_ERROR_REPLY
+    assert "الأوامر" in MODEL_ERROR_REPLY
     assert ai_api_key_from_env({"AI_API_KEY": "primary", "GEMINI_API_KEY": "alias"}) == "primary"
     assert ai_api_key_from_env({"GEMINI_API_KEY": "alias"}) == "alias"
     assert ai_api_key_from_env({"OTHER_API_KEY": "nope"}) == ""
@@ -146,6 +153,30 @@ def pathlib_tmp():
     return Path(tempfile.mkdtemp())
 
 
+def test_echoed_tool_call_keeps_thought_signature():
+    signature = {"google": {"thought_signature": "opaque-signature"}}
+    message = {
+        "role": "assistant",
+        "content": None,
+        "tool_calls": [{
+            "id": "",
+            "type": "function",
+            "function": {"name": "get_quote", "arguments": "{\"symbol\":\"SPY\"}"},
+            "extra_content": signature,
+        }],
+    }
+    calls = _tool_calls(message)
+    echoed = _assistant_message(message, calls)
+    echoed_call = echoed["tool_calls"][0]
+    assert echoed_call["id"] == "call_1"
+    assert echoed_call["extra_content"] is signature
+    assert echoed_call["extra_content"]["google"]["thought_signature"] == "opaque-signature"
+    message["tool_calls"][0]["id"] = "gemini-call-9"
+    echoed = _assistant_message(message, _tool_calls(message))
+    assert echoed["tool_calls"][0]["id"] == "gemini-call-9"
+    assert echoed["tool_calls"][0]["extra_content"]["google"]["thought_signature"] == "opaque-signature"
+
+
 def test_confirmation_phrases():
     assert is_confirmation("نعم")
     assert is_confirmation("  YES. ")
@@ -163,7 +194,7 @@ def test_bootstrap_uses_gemini_defaults(tmp_path):
     }
     config = ensure_config_from_env(tmp_path / "config.json", env)
     assert config.ai_api_key == "alias-key"
-    assert config.ai_model == "gemini-flash-latest"
+    assert config.ai_model == "gemini-flash-lite-latest"
     assert config.ai_base_url == "https://generativelanguage.googleapis.com/v1beta/openai/"
     env["AI_API_KEY"] = "primary-key"
     config = ensure_config_from_env(tmp_path / "config.json", env)
@@ -246,7 +277,7 @@ def test_mocked_gemini_tool_round_trip(tmp_path):
         assert text.startswith("سعر SPY هو 500.5")
         assert markup is None
         assert calls[0][0] == "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
-        assert calls[0][1]["model"] == "gemini-flash-latest"
+        assert calls[0][1]["model"] == "gemini-flash-lite-latest"
         assert calls[0][2] == "Bearer test-gemini-key"
         assert calls[0][1]["messages"][0]["role"] == "system"
         assert "Arabic" in calls[0][1]["messages"][0]["content"]
@@ -289,5 +320,5 @@ def test_chat_modules_stay_on_gemini_and_off_the_broker():
     folded = blob.casefold()
     assert "alpaca" not in folded
     assert "gemini_api_key" in folded
-    assert "gemini-flash-latest" in folded
+    assert "gemini-flash-lite-latest" in folded
     assert "https://generativelanguage.googleapis.com/v1beta/openai/" in blob

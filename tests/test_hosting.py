@@ -35,13 +35,13 @@ def test_workflow_builds_ghcr_and_keeps_deploy_off():
     assert "docker compose up -d" in workflow
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     example = (ROOT / ".env.example").read_text(encoding="utf-8")
-    assert "gemini-flash-latest" in readme
-    assert "gemini-3.8-flash" in readme
+    assert "gemini-flash-lite-latest" in readme
+    assert "gemini-3.5-flash-lite" in readme
     assert "https://generativelanguage.googleapis.com/v1beta/openai/" in readme
     assert "aistudio.google.com/apikey" in readme
     assert "Oracle Cloud Always Free" in readme
     assert "GEMINI_API_KEY" in example
-    assert "gemini-3.8-flash" in example
+    assert "gemini-3.5-flash-lite" in example
 
 
 def test_source_part_checksums_match_the_dockerfile():
