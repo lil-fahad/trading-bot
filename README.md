@@ -196,4 +196,53 @@ PRETRAINED_FORECAST_MODEL=chronos-bolt-tiny
 PRETRAINED_FORECAST_CACHE_DIR=/data/models/pretrained
 ```
 
+## Costed walk-forward paper backtest
+
+The pretrained adapter implements the portfolio Forecaster interface. The portfolio calls it once per historical price prefix, so each prediction sees only data available through that session. The simulator then applies next-session fills, configured fees and slippage, and compares the resulting equity curve with buy-and-hold.
+
+The model is opt-in and uses cached weights only by default. Install the model dependencies and cache the selected checkpoint before running:
+
+```python
+from decimal import Decimal
+from pathlib import Path
+
+from sim_portfolio import (
+    PretrainedForecastForecaster,
+    SimConfig,
+    SimulatedPortfolio,
+    load_prices_csv,
+)
+
+prices = load_prices_csv(Path("data/AAPL.csv"), symbol="AAPL")
+forecaster = PretrainedForecastForecaster(
+    model="chronos-bolt-tiny",
+    horizon=5,
+    threshold=Decimal("0.002"),
+    min_confidence=Decimal("0.35"),
+    enabled=True,          # explicit paper-forecast opt-in
+    allow_download=False,  # use cached weights only
+)
+
+summary = SimulatedPortfolio.replay(
+    Path("data/paper.sqlite3"),
+    "chronos-aapl-5d",
+    prices,
+    forecaster,
+    config=SimConfig(
+        starting_cash=Decimal("10000"),
+        fill_rule="next_close",
+        fee_bps=Decimal("1"),
+        slippage_bps=Decimal("5"),
+        fraction=Decimal("0.10"),
+    ),
+    replace=True,
+)
+
+for key in ("total_return", "benchmark_return", "excess_return",
+            "max_drawdown", "sharpe", "win_rate", "closed_trades"):
+    print(f"{key}: {summary[key]}")
+```
+
+The first seven sessions are context-building only; the forecast model requires at least eight observed closes. This is an offline paper simulation: no broker connection, live order, or deployment is involved.
+
 Not financial advice. Forecasts and signals do not place trades, move money, or submit orders. Paper contracts in this bot still require the existing owner confirmation.
