@@ -1,0 +1,111 @@
+name: real-market-paper-backtest
+
+on:
+  workflow_dispatch:
+    inputs:
+      symbols:
+        description: Space-separated US tickers
+        required: true
+        default: "AAPL MSFT NVDA SPY"
+        type: string
+      years:
+        description: Historical lookback in years (1-10)
+        required: true
+        default: "5"
+        type: string
+      fee_bps:
+        description: Fee per side in basis points
+        required: true
+        default: "1"
+        type: string
+      slippage_bps:
+        description: Slippage per side in basis points
+        required: true
+        default: "5"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: real-market-paper-backtest
+  cancel-in-progress: false
+
+jobs:
+  backtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Validate run parameters
+        env:
+          SYMBOL_TEXT: ${{ inputs.symbols }}
+          YEARS: ${{ inputs.years }}
+          FEE_BPS: ${{ inputs.fee_bps }}
+          SLIPPAGE_BPS: ${{ inputs.slippage_bps }}
+        run: |
+          set -euo pipefail
+          [[ "$SYMBOL_TEXT" =~ ^[A-Z][A-Z0-9.]*([[:space:]]+[A-Z][A-Z0-9.]*)*$ ]]
+          [[ "$YEARS" =~ ^([1-9]|10)$ ]]
+          [[ "$FEE_BPS" =~ ^[0-9]+([.][0-9]+)?$ ]]
+          [[ "$SLIPPAGE_BPS" =~ ^[0-9]+([.][0-9]+)?$ ]]
+
+      - name: Install runtime, simulator, and Chronos dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python - <<'PY'
+          import base64, pathlib, tarfile
+          root = pathlib.Path(".")
+          parts = sorted(root.glob("source.part.*"))
+          encoded = "".join(path.read_text().strip() for path in parts)
+          raw = base64.b64decode(encoded, validate=True)
+          dest = pathlib.Path("/tmp/backtest-source")
+          dest.mkdir(parents=True)
+          archive = dest / "source.tar.gz"
+          archive.write_bytes(raw)
+          with tarfile.open(archive, "r:gz") as handle:
+              handle.extractall(dest, filter="data")
+          PY
+          python -m pip install -r /tmp/backtest-source/requirements.lock -r requirements-sim.txt -r requirements-pretrained.txt
+
+      - name: Download pinned Chronos-Bolt Tiny checkpoint
+        run: python -m pretrained_forecast download --model chronos-bolt-tiny --cache-dir models/pretrained --device cpu
+
+      - name: Run costed walk-forward paper backtest
+        env:
+          SYMBOL_TEXT: ${{ inputs.symbols }}
+          YEARS: ${{ inputs.years }}
+          FEE_BPS: ${{ inputs.fee_bps }}
+          SLIPPAGE_BPS: ${{ inputs.slippage_bps }}
+        run: |
+          set -euo pipefail
+          read -r -a SYMBOLS <<< "$SYMBOL_TEXT"
+          python scripts/run_real_market_backtest.py \
+            --symbols "${SYMBOLS[@]}" \
+            --years "$YEARS" \
+            --model chronos-bolt-tiny \
+            --cache-dir models/pretrained \
+            --output artifacts/real-market-backtest \
+            --horizon 5 \
+            --rebalance-every 5 \
+            --threshold 0.002 \
+            --min-confidence 0.35 \
+            --starting-cash 10000 \
+            --position-fraction 0.10 \
+            --fee-bps "$FEE_BPS" \
+            --slippage-bps "$SLIPPAGE_BPS"
+
+      - name: Upload backtest reports and equity curves
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: real-market-paper-backtest-${{ github.run_id }}
+          path: artifacts/real-market-backtest/
+          if-no-files-found: warn
+          retention-days: 30
