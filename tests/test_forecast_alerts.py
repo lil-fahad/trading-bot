@@ -6,6 +6,7 @@ import asyncio
 import csv
 import logging
 import re
+import subprocess
 import sys
 import types
 from datetime import datetime, timezone
@@ -365,12 +366,24 @@ def test_disabled_forecaster_sends_nothing(capsys):
     import forecast_alerts.__main__ as entry
     original = entry.ChronosAdapter
     entry.ChronosAdapter = Disabled
+    modules_before = set(sys.modules)
     try:
         assert main({"ALERTS_ENABLED": "true", "TELEGRAM_OWNER_CHAT_ID": "5", "ALERTS_WATCHLIST": "AAPL"}) == 0
     finally:
         entry.ChronosAdapter = original
     assert "No messages sent." in capsys.readouterr().out
-    assert "telegram_bridge.trading" not in sys.modules
+    banned = [
+        name
+        for name in sys.modules
+        if name not in modules_before
+        and (
+            name == "alpaca"
+            or name.startswith("alpaca.")
+            or name.startswith("telegram_bridge.trading")
+            or name.startswith("ccxt")
+        )
+    ]
+    assert banned == []
 
 
 def test_chronos_adapter_uses_importable_module(monkeypatch):
@@ -531,10 +544,21 @@ def test_logs_redact_bot_tokens(caplog):
 
 
 def test_import_does_not_load_broker_modules():
-    import forecast_alerts  # noqa: F401
-    banned = [name for name in sys.modules if name == "alpaca" or name.startswith("alpaca.")
-              or name.startswith("telegram_bridge.trading") or name.startswith("ccxt")]
-    assert banned == []
+    script = (
+        "import sys\n"
+        "import forecast_alerts  # noqa: F401\n"
+        "banned = [n for n in sys.modules if n == 'alpaca' or n.startswith('alpaca.')"
+        " or n.startswith('telegram_bridge.trading') or n.startswith('ccxt')]\n"
+        "assert banned == [], banned\n"
+    )
+    completed = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=str(ROOT),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert completed.returncode == 0, completed.stderr or completed.stdout
 
 
 def _module_name(node: ast.AST) -> str:
