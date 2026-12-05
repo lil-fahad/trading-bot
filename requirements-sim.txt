@@ -1,0 +1,3 @@
+# Local NYSE session calendar for sim_portfolio.
+# Schedule data only: this file does not install a broker client or a price feed.
+pandas-market-calendars>=4.4.1
