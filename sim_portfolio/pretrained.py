@@ -119,7 +119,7 @@ class PretrainedForecastForecaster:
             raise SimPortfolioError("The pretrained forecaster returned the wrong horizon.")
         if not Decimal("0") <= confidence <= Decimal("1"):
             raise SimPortfolioError("Forecast confidence must be between 0 and 1.")
-        if not model_id or len(model_id) > 80:
+        if not model_id:
             raise SimPortfolioError("The pretrained forecaster returned an invalid model id.")
         if model_signal not in {"up", "down", "flat"}:
             raise SimPortfolioError("The pretrained forecaster returned an invalid direction.")
@@ -138,7 +138,7 @@ class PretrainedForecastForecaster:
             as_of=history[-1].date,
             horizon=self.horizon,
             direction=direction,
-            source=model_id,
+            source=self.model,
             confidence=confidence,
             target_return=expected_return,
         )
