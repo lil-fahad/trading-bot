@@ -60,3 +60,12 @@ def test_arabic_report_includes_trade_quality_metrics():
     report = arabic_summary(summary)
     assert "معامل الربح: 3.00000000" in report
     assert "متوسط صافي الصفقة: 25.00 USD" in report
+
+
+def test_profit_factor_ignores_break_even_trades():
+    assert profit_factor([
+        Decimal("50"), Decimal("0"), Decimal("-25")
+    ]) == Decimal("2")
+    assert expectancy([
+        Decimal("50"), Decimal("0"), Decimal("-25")
+    ]) == Decimal("25") / Decimal("3")
