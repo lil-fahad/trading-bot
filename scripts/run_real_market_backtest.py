@@ -11,6 +11,11 @@ import json
 from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
+import sys
+
+# Ensure repository-root packages are importable when this file is run by path.
+REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPOSITORY_ROOT))
 
 from pretrained_forecast.us_data import fetch_us_daily, write_bars_csv
 from sim_portfolio import PretrainedForecastForecaster, SimConfig, SimulatedPortfolio, load_prices_csv
