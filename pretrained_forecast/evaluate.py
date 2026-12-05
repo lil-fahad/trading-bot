@@ -73,7 +73,7 @@ def comparison(series: dict[str, list[float]], horizons: list[int], predictors: 
     skipped = []
     for symbol, prices in series.items():
         for horizon in horizons:
-            stride = step or horizon
+            stride = horizon if step is None else step
             for name, predict in predictors.items():
                 try:
                     scored = walk_forward(prices, horizon, predict, min_context, stride)
