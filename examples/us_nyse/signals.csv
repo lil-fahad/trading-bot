@@ -1,0 +1,4 @@
+symbol,as_of,horizon,direction,source,signal_id
+AAPL,2024-01-02,3,long,example,aapl-long
+MSFT,2024-01-03,2,short,example,msft-short
+NVDA,2024-01-02,5,long,example,nvda-long
