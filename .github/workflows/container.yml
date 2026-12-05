@@ -46,7 +46,7 @@ jobs:
           with tarfile.open(archive, "r:gz") as handle:
               handle.extractall(dest, filter="data")
           PY
-          python -m pip install -r /tmp/ci-src/requirements.lock pytest
+          python -m pip install -r /tmp/ci-src/requirements.lock -r requirements-sim.txt pytest
 
       - name: Run tests
         run: python -m pytest tests
