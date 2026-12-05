@@ -37,6 +37,7 @@ def trade_statistics(path: Path) -> dict:
 def run_symbol(args, symbol: str, start_date: date, output: Path, ledger: Path) -> dict:
     rows = fetch_us_daily(symbol, args.source)
     rows = [row for row in rows if date.fromisoformat(row["date"]) >= start_date]
+    rows.sort(key=lambda row: row["date"])
     if len(rows) < 40:
         raise RuntimeError(f"{symbol}: only {len(rows)} valid daily bars after {start_date}; refusing a weak sample.")
 
