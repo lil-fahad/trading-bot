@@ -52,6 +52,7 @@ class PretrainedForecastForecaster:
         device: str = "cpu",
         enabled: bool = False,
         allow_download: bool = False,
+        rebalance_every: int = 1,
         forecast_fn: ForecastFunction | None = None,
     ) -> None:
         if model not in MODEL_CHOICES:
@@ -62,6 +63,8 @@ class PretrainedForecastForecaster:
             raise SimPortfolioError("device must be cpu, cuda, mps or auto.")
         if not isinstance(enabled, bool) or not isinstance(allow_download, bool):
             raise SimPortfolioError("enabled and allow_download must be booleans.")
+        if isinstance(rebalance_every, bool) or not isinstance(rebalance_every, int) or rebalance_every < 1:
+            raise SimPortfolioError("rebalance_every must be a positive integer.")
 
         threshold_value = _decimal(threshold, "threshold")
         confidence_value = _decimal(min_confidence, "min_confidence")
@@ -78,11 +81,14 @@ class PretrainedForecastForecaster:
         self.device = device
         self.enabled = enabled
         self.allow_download = allow_download
+        self.rebalance_every = rebalance_every
         self._forecast_fn = forecast_fn
 
     def forecast(self, symbol: str, history: Sequence[PriceBar]) -> ForecastSignal | None:
         """Forecast from the supplied prefix only; return None when disabled/short."""
         if not self.enabled or len(history) < MIN_PRICES:
+            return None
+        if len(history) % self.rebalance_every:
             return None
         if any(not isinstance(bar, PriceBar) for bar in history):
             raise SimPortfolioError("history must contain PriceBar values.")
