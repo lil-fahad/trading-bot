@@ -114,6 +114,8 @@ def arabic_summary(summary: dict) -> str:
         f"شراء واحتفاظ: {_percent(summary['benchmark_return'], signed=True)}",
         f"الفرق عن المقارنة: {_percent(summary['excess_return'], signed=True)}",
         f"نسبة الصفقات الرابحة: {_percent(summary['win_rate'], signed=False)}",
+        f"معامل الربح: {summary['profit_factor'] if summary['profit_factor'] is not None else 'غير متاح'}",
+        f"متوسط صافي الصفقة: {summary['expectancy'] if summary['expectancy'] is not None else 'غير متاح'} {summary['currency']}",
         f"أقصى تراجع: {_percent(summary['max_drawdown'], signed=False)}",
         "نسبة شارب: " + (summary["sharpe"] if summary["sharpe"] is not None else "غير متاح"),
         "دقة الإشارة حسب الأفق:",
