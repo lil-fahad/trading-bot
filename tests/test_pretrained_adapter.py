@@ -35,6 +35,7 @@ def test_up_forecast_becomes_long_signal_with_model_metadata():
         threshold=Decimal("0.002"),
         min_confidence=Decimal("0.5"),
         forecast_fn=lambda prices, horizon, **kwargs: fake_result(horizon=horizon),
+        enabled=True,
     )
 
     signal = forecaster.forecast("AAPL", history())
@@ -56,6 +57,7 @@ def test_down_forecast_becomes_short_signal():
         forecast_fn=lambda prices, horizon, **kwargs: fake_result(
             signal="down", expected_return=-0.03, horizon=horizon
         ),
+        enabled=True,
     )
 
     signal = forecaster.forecast("AAPL", history())
@@ -85,6 +87,7 @@ def test_weak_or_flat_forecasts_are_recorded_as_flat(model_signal, confidence, e
             expected_return=expected_return,
             horizon=horizon,
         ),
+        enabled=True,
     )
 
     signal = forecaster.forecast("AAPL", history())
@@ -98,6 +101,7 @@ def test_insufficient_history_returns_no_signal_without_loading_model():
     forecaster = PretrainedForecastForecaster(
         horizon=5,
         forecast_fn=lambda *args, **kwargs: calls.append((args, kwargs)),
+        enabled=True,
     )
 
     assert forecaster.forecast("AAPL", history(7)) is None
@@ -108,6 +112,7 @@ def test_invalid_model_output_is_rejected():
     forecaster = PretrainedForecastForecaster(
         horizon=5,
         forecast_fn=lambda prices, horizon, **kwargs: fake_result(confidence=1.5, horizon=horizon),
+        enabled=True,
     )
 
     with pytest.raises(SimPortfolioError):
@@ -126,3 +131,12 @@ def test_invalid_model_output_is_rejected():
 def test_invalid_adapter_configuration_is_rejected(kwargs):
     with pytest.raises(SimPortfolioError):
         PretrainedForecastForecaster(**kwargs)
+
+def test_model_loading_is_disabled_by_default():
+    calls = []
+    forecaster = PretrainedForecastForecaster(
+        forecast_fn=lambda *args, **kwargs: calls.append((args, kwargs)),
+    )
+
+    assert forecaster.forecast("AAPL", history()) is None
+    assert calls == []
