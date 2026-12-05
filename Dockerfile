@@ -28,7 +28,12 @@ RUN pip install --no-cache-dir -r requirements.lock \
  && useradd --uid 10001 --create-home --shell /usr/sbin/nologin bot \
  && mkdir -p /data \
  && chown bot:bot /data
+
+COPY forecast_alerts /app/forecast_alerts
+RUN chown -R bot:bot /app/forecast_alerts
+
 USER bot
 
 # Long-polling worker. No TCP port is published.
+# Optional separate process: python -m forecast_alerts (ALERTS_ENABLED defaults false).
 CMD ["python", "-m", "telegram_bridge.worker"]
