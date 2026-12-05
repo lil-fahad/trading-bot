@@ -85,6 +85,7 @@ jobs:
 
       - name: Run costed walk-forward paper backtest
         env:
+          PYTHONPATH: ${{ github.workspace }}
           SYMBOL_TEXT: ${{ inputs.symbols || 'AAPL MSFT NVDA SPY' }}
           YEARS: ${{ inputs.years || '5' }}
           FEE_BPS: ${{ inputs.fee_bps || '1' }}
