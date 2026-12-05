@@ -48,8 +48,9 @@ def test_source_part_checksums_match_the_dockerfile():
     dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
     hashes = re.findall(r"[0-9a-f]{64}", dockerfile)
     assert len(hashes) == 2
+    count = int(re.search(r"for i in range\((\d+)\)", dockerfile).group(1))
     parts = sorted(ROOT.glob("source.part.*"))
-    assert [path.name for path in parts] == [f"source.part.{i:02d}" for i in range(11)]
+    assert [path.name for path in parts] == [f"source.part.{i:02d}" for i in range(count)]
     encoded = "".join(path.read_text().strip() for path in parts)
     assert hashlib.sha256(encoded.encode()).hexdigest() == hashes[0]
     raw = __import__("base64").b64decode(encoded, validate=True)

@@ -10,11 +10,11 @@ COPY source.part.* /tmp/source-parts/
 RUN python - <<'PY'
 import base64, hashlib, pathlib, tarfile
 parts = sorted(pathlib.Path('/tmp/source-parts').glob('source.part.*'))
-assert [p.name for p in parts] == [f'source.part.{i:02d}' for i in range(11)], [p.name for p in parts]
+assert [p.name for p in parts] == [f'source.part.{i:02d}' for i in range(15)], [p.name for p in parts]
 encoded = ''.join(p.read_text().strip() for p in parts)
-assert hashlib.sha256(encoded.encode()).hexdigest() == '7779be14889a1767304af3134f603dc880571b7a91793702e9ff0a44741b46b7'
+assert hashlib.sha256(encoded.encode()).hexdigest() == 'b766eaacb90f1a047bdd369e84d56516d055728731c4c06bea75e33a37871494'
 raw = base64.b64decode(encoded, validate=True)
-assert hashlib.sha256(raw).hexdigest() == '2b9bcb595c2ac430dc6c87cea811534ed4d63247c4d17afb759cd43a22820738'
+assert hashlib.sha256(raw).hexdigest() == '061e4e8fd922cbadea44fc0b69dcbcc4d759d5a4b76a8caac895d5282271eba3'
 archive = pathlib.Path('/tmp/source.tar.gz')
 archive.write_bytes(raw)
 with tarfile.open(archive, 'r:gz') as tf:
