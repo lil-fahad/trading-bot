@@ -1,6 +1,11 @@
 name: real-market-paper-backtest
 
 on:
+  pull_request:
+    paths:
+      - "sim_portfolio/pretrained.py"
+      - "scripts/run_real_market_backtest.py"
+      - ".github/workflows/real-market-paper-backtest.yml"
   workflow_dispatch:
     inputs:
       symbols:
@@ -45,10 +50,10 @@ jobs:
 
       - name: Validate run parameters
         env:
-          SYMBOL_TEXT: ${{ inputs.symbols }}
-          YEARS: ${{ inputs.years }}
-          FEE_BPS: ${{ inputs.fee_bps }}
-          SLIPPAGE_BPS: ${{ inputs.slippage_bps }}
+          SYMBOL_TEXT: ${{ inputs.symbols || 'AAPL MSFT NVDA SPY' }}
+          YEARS: ${{ inputs.years || '5' }}
+          FEE_BPS: ${{ inputs.fee_bps || '1' }}
+          SLIPPAGE_BPS: ${{ inputs.slippage_bps || '5' }}
         run: |
           set -euo pipefail
           [[ "$SYMBOL_TEXT" =~ ^[A-Z][A-Z0-9.]*([[:space:]]+[A-Z][A-Z0-9.]*)*$ ]]
@@ -79,10 +84,10 @@ jobs:
 
       - name: Run costed walk-forward paper backtest
         env:
-          SYMBOL_TEXT: ${{ inputs.symbols }}
-          YEARS: ${{ inputs.years }}
-          FEE_BPS: ${{ inputs.fee_bps }}
-          SLIPPAGE_BPS: ${{ inputs.slippage_bps }}
+          SYMBOL_TEXT: ${{ inputs.symbols || 'AAPL MSFT NVDA SPY' }}
+          YEARS: ${{ inputs.years || '5' }}
+          FEE_BPS: ${{ inputs.fee_bps || '1' }}
+          SLIPPAGE_BPS: ${{ inputs.slippage_bps || '5' }}
         run: |
           set -euo pipefail
           read -r -a SYMBOLS <<< "$SYMBOL_TEXT"
