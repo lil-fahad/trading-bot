@@ -20,16 +20,28 @@ def naive_median(prices: list[float], horizon: int) -> list[float]:
 
 
 def walk_forward(prices: list[float], horizon: int, predict, min_context: int, step: int) -> list[dict]:
+    """Score fixed-horizon forecasts using only prices available at each origin."""
+    if horizon <= 0:
+        raise ForecastError("horizon must be positive.")
+    if min_context <= 0:
+        raise ForecastError("min_context must be positive.")
+    if step <= 0:
+        raise ForecastError("step must be positive.")
+
     rows = []
     origin = min_context
     while origin + horizon <= len(prices):
         median = [float(item) for item in predict(list(prices[:origin]), horizon)]
         if len(median) != horizon:
             raise ForecastError("A predictor returned the wrong horizon.")
+        if not all(math.isfinite(item) for item in median):
+            raise ForecastError("A predictor returned a non-finite price.")
         actual = list(prices[origin:origin + horizon])
         last = float(prices[origin - 1])
         predicted = median[-1]
-        realised = actual[-1]
+        realised = float(actual[-1])
+        if not math.isfinite(last) or not math.isfinite(realised):
+            raise ForecastError("Evaluation prices must be finite.")
         error = predicted - realised
         ape = abs(error) / abs(realised) if realised else None
         rows.append({
@@ -61,7 +73,7 @@ def comparison(series: dict[str, list[float]], horizons: list[int], predictors: 
     skipped = []
     for symbol, prices in series.items():
         for horizon in horizons:
-            stride = step or horizon
+            stride = horizon if step is None else step
             for name, predict in predictors.items():
                 try:
                     scored = walk_forward(prices, horizon, predict, min_context, stride)
