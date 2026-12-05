@@ -24,6 +24,10 @@ for p in parts:
     p.unlink()
 PY
 
+# Keep the maintained, reviewable forecasting package authoritative over the
+# legacy embedded source snapshot.
+COPY pretrained_forecast /app/pretrained_forecast
+
 RUN pip install --no-cache-dir -r requirements.lock \
  && useradd --uid 10001 --create-home --shell /usr/sbin/nologin bot \
  && mkdir -p /data \
