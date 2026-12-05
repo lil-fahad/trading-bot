@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from sim_portfolio import SimConfig, SimulatedPortfolio
 from sim_portfolio.errors import SimPortfolioError
 from sim_portfolio.prices import PriceBar
 from sim_portfolio.pretrained import PretrainedForecastForecaster
@@ -140,3 +141,45 @@ def test_model_loading_is_disabled_by_default():
 
     assert forecaster.forecast("AAPL", history()) is None
     assert calls == []
+
+
+
+def test_pretrained_adapter_replays_through_costed_paper_portfolio(tmp_path):
+    from sim_portfolio.market import nyse_sessions
+
+    days = nyse_sessions(date(2024, 1, 2), date(2024, 2, 15))[:12]
+    bars = [
+        PriceBar(day, Decimal("100") + index, "AAPL")
+        for index, day in enumerate(days)
+    ]
+    forecaster = PretrainedForecastForecaster(
+        horizon=2,
+        threshold=Decimal("0.002"),
+        min_confidence=Decimal("0.5"),
+        forecast_fn=lambda prices, horizon, **kwargs: fake_result(
+            signal="up",
+            confidence=0.9,
+            expected_return=0.03,
+            model_id="amazon/chronos-bolt-tiny",
+            horizon=horizon,
+        ),
+        enabled=True,
+    )
+
+    summary = SimulatedPortfolio.replay(
+        tmp_path / "paper.sqlite3",
+        "chronos-paper",
+        bars,
+        forecaster,
+        config=SimConfig(
+            starting_cash=Decimal("10000"),
+            fee_bps=Decimal("10"),
+            slippage_bps=Decimal("5"),
+            fraction=Decimal("0.2"),
+        ),
+    )
+
+    assert summary["closed_trades"] > 0
+    assert summary["benchmark_return"] is not None
+    assert summary["max_drawdown"] is not None
+    assert summary["total_return"] is not None
