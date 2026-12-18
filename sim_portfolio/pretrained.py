@@ -57,8 +57,10 @@ class PretrainedForecastForecaster:
     ) -> None:
         if model not in MODEL_CHOICES:
             raise SimPortfolioError("model must be chronos-bolt-tiny or timesfm-2.5.")
-        if isinstance(horizon, bool) or not isinstance(horizon, int) or not 1 <= horizon <= MAX_HORIZON:
-            raise SimPortfolioError(f"horizon must be an integer from 1 to {MAX_HORIZON}.")
+        # next_close execution starts one session after the forecast origin, so
+        # the model must predict one extra step to cover the requested holding period.
+        if isinstance(horizon, bool) or not isinstance(horizon, int) or not 1 <= horizon < MAX_HORIZON:
+            raise SimPortfolioError(f"horizon must be an integer from 1 to {MAX_HORIZON - 1}.")
         if device not in DEVICE_CHOICES:
             raise SimPortfolioError("device must be cpu, cuda, mps or auto.")
         if not isinstance(enabled, bool) or not isinstance(allow_download, bool):
@@ -105,9 +107,10 @@ class PretrainedForecastForecaster:
         # Keep the observed provider series intact; split_ratio is provenance,
         # not another quantity/price adjustment to apply here.
         prices = [float(bar.close) for bar in history]
+        prediction_horizon = self.horizon + 1
         result = predict(
             prices,
-            self.horizon,
+            prediction_horizon,
             model=self.model,
             cache_dir=self.cache_dir,
             device=self.device,
@@ -124,8 +127,8 @@ class PretrainedForecastForecaster:
         except (AttributeError, TypeError, ValueError):
             raise SimPortfolioError("The pretrained forecaster returned an invalid result.") from None
 
-        if result_horizon != self.horizon:
-            raise SimPortfolioError("The pretrained forecaster returned the wrong horizon.")
+        if result_horizon != prediction_horizon:
+            raise SimPortfolioError("The pretrained forecaster returned the wrong execution-adjusted horizon.")
         if not Decimal("0") <= confidence <= Decimal("1"):
             raise SimPortfolioError("Forecast confidence must be between 0 and 1.")
         if not model_id:
