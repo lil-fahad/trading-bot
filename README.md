@@ -36,6 +36,14 @@ See `.env.example`. Do not commit filled-in values.
 
 The image is a long-polling worker. It does not listen on a port. Build it with the Dockerfile. `docker-compose.yml` keeps SQLite and the generated config on a volume at `/data` and restarts unless stopped.
 
+Forecast alerts can run as an optional Compose service profile:
+
+```bash
+ALERTS_ENABLED=true docker compose --profile alerts up -d
+```
+
+The alert service shares `/data` with the Telegram worker but remains separate and off by default. Put local close CSV files under `ALERTS_PRICE_CSV_DIR` (for example `/data/alert-prices`) and keep `ALERTS_ENABLED=false` until they are ready.
+
 `.github/workflows/container.yml` builds on pull requests. On a push to `main`, and on a manual run, it pushes `ghcr.io/lil-fahad/trading-bot:<sha>` and `:latest` with `GITHUB_TOKEN` (`packages: write`).
 
 The deploy job is off unless you run the workflow yourself with **deploy** set to true, and these Actions secrets exist:
@@ -58,6 +66,23 @@ Optional Actions secrets, written only when set:
 - `TELEGRAM_BOT_USERNAME`
 - `OPTIONS_MODELS_ENABLED`
 - `OPTIONS_MODEL_DEVICE`
+- `ALERTS_ENABLED`
+- `ALERTS_WATCHLIST`
+- `ALERTS_NYSE_HOURS_ONLY`
+- `ALERTS_HORIZON`
+- `ALERTS_INTERVAL_SECONDS`
+- `ALERTS_BUY_RETURN_THRESHOLD`
+- `ALERTS_SELL_RETURN_THRESHOLD`
+- `ALERTS_MIN_CONFIDENCE`
+- `ALERTS_COOLDOWN_SECONDS`
+- `ALERTS_LOW_QUANTILE`
+- `ALERTS_HIGH_QUANTILE`
+- `ALERTS_PRICE_CSV_DIR`
+- `ALERTS_CHRONOS_MODEL`
+- `PRETRAINED_FORECAST_ENABLED`
+- `PRETRAINED_FORECAST_DEVICE`
+- `PRETRAINED_FORECAST_MODEL`
+- `PRETRAINED_FORECAST_CACHE_DIR`
 
 The job writes `/opt/trading-bot/.env` with mode `600`, pulls the image, and runs Compose. It does not print secret values. Nothing in this repo deploys on its own.
 

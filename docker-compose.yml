@@ -9,5 +9,15 @@ services:
     volumes:
       - trading-bot-data:/data
 
+  forecast-alerts:
+    image: ${TRADING_BOT_IMAGE:-ghcr.io/lil-fahad/trading-bot:latest}
+    profiles: ["alerts"]
+    restart: unless-stopped
+    env_file:
+      - .env
+    command: ["python", "-m", "forecast_alerts"]
+    volumes:
+      - trading-bot-data:/data
+
 volumes:
   trading-bot-data:

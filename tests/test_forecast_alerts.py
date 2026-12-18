@@ -18,7 +18,7 @@ import pytest
 from forecast_alerts import MODULE_TITLE
 from forecast_alerts.chronos import ChronosAdapter
 from forecast_alerts.config import AlertSettings
-from forecast_alerts.errors import AlertConfigError, AlertSafetyError, ForecasterDisabled
+from forecast_alerts.errors import AlertConfigError, AlertSafetyError, ForecasterDisabled, SignalInputError
 from forecast_alerts.logging import get_logger
 from forecast_alerts.messages import DISCLAIMER_AR, DISCLAIMER_EN, format_alert
 from forecast_alerts.prices import CsvPriceSource
@@ -469,6 +469,17 @@ def test_local_csv_prices_and_loop(tmp_path: Path):
     sent = asyncio.run(loop.run_once())
     assert [item.side for item in sent] == ["BUY"]
     assert "AAPL" in sender.payloads[0]
+
+
+@pytest.mark.parametrize("bad_close", ["0", "-1", "nan", "inf"])
+def test_local_csv_rejects_invalid_close(tmp_path: Path, bad_close: str):
+    path = tmp_path / "AAPL.csv"
+    path.write_text(
+        "date,close\n2024-01-02,100\n2024-01-03," + bad_close + "\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(SignalInputError, match="invalid close"):
+        CsvPriceSource(tmp_path).prices("AAPL")
 
 
 def test_broker_price_source_is_refused():

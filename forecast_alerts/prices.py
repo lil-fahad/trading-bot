@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import csv
+import math
 from pathlib import Path
 
 from .config import normalize_symbol
@@ -35,7 +36,10 @@ class CsvPriceSource:
                 closes: list[float] = []
                 for row in reader:
                     lowered = {str(key).strip().lower(): value for key, value in row.items() if key is not None}
-                    closes.append(float(lowered[column]))
+                    close = float(lowered[column])
+                    if not math.isfinite(close) or close <= 0:
+                        raise SignalInputError(f"Local price file for {symbol} contains an invalid close.")
+                    closes.append(close)
         except SignalInputError:
             raise
         except (OSError, ValueError, csv.Error):

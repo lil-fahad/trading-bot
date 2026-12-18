@@ -15,6 +15,8 @@ def test_image_is_a_poller_without_a_port():
     assert "/data" in compose
     ignore = (ROOT / ".dockerignore").read_text(encoding="utf-8")
     assert ".env" in ignore
+    assert "profiles: [\"alerts\"]" in compose
+    assert 'command: ["python", "-m", "forecast_alerts"]' in compose
 
 
 def test_workflow_builds_ghcr_and_keeps_deploy_off():
@@ -33,6 +35,8 @@ def test_workflow_builds_ghcr_and_keeps_deploy_off():
     assert "secrets.GEMINI_API_KEY" in workflow
     assert "chmod 600" in workflow
     assert "docker compose up -d" in workflow
+    assert "ALERTS_ENABLED" in workflow
+    assert "PRETRAINED_FORECAST_ENABLED" in workflow
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     example = (ROOT / ".env.example").read_text(encoding="utf-8")
     assert "gemini-flash-lite-latest" in readme
@@ -42,6 +46,8 @@ def test_workflow_builds_ghcr_and_keeps_deploy_off():
     assert "Oracle Cloud Always Free" in readme
     assert "GEMINI_API_KEY" in example
     assert "gemini-3.5-flash-lite" in example
+    assert "ALERTS_ENABLED=false" in example
+    assert "ALERTS_WATCHLIST" in example
 
 
 def test_source_part_checksums_match_the_dockerfile():
