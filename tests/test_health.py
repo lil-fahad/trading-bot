@@ -163,3 +163,13 @@ def test_health_transition_alerts_only_on_change_and_recovery():
     assert transitions.observe(("ai_api_unreachable",)) == ("recovered", ("storage_low",))
     assert transitions.observe(()) == ("recovered", ("ai_api_unreachable",))
     assert transitions.observe(()) is None
+
+
+def test_healthcheck_refuses_insecure_ai_endpoint(tmp_path):
+    env = base_env() | {"AI_BASE_URL": "http://example.test/v1"}
+    issues = check_health(
+        env, tmp_path,
+        disk_usage=lambda _: SimpleNamespace(free=2 * 1024**3),
+        urlopen=healthy_urlopen,
+    )
+    assert "ai_api_unreachable" in issues
