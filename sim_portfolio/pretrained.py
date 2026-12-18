@@ -36,6 +36,8 @@ def _decimal(value: object, field: str) -> Decimal:
 class PretrainedForecastForecaster:
     """Convert Chronos-Bolt Tiny or TimesFM outputs to paper-portfolio signals.
 
+    For next-close execution, request one additional forecast step: the first
+    future close is the entry, and the requested holding period runs from there.
     Model loading is disabled by default. allow_download is also false by
     default; enabling the model only uses locally cached weights unless the
     caller explicitly opts into downloads.
