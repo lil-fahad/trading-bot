@@ -4,8 +4,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from pretrained_forecast.errors import ForecastDependencyError
-from pretrained_forecast.us_data import fetch_us_daily, fetch_yfinance
+from pretrained_forecast.errors import ForecastDependencyError, ForecastError
+from pretrained_forecast.us_data import fetch_us_daily, fetch_yfinance, parse_daily_bars
 
 
 class FakeFrame:
@@ -42,6 +42,11 @@ def test_yfinance_adapter_uses_requested_range_and_split_adjusted_closes(monkeyp
     }
     assert [row["close"] for row in rows] == ["101.25", "102.5"]
     assert all(row["symbol"] == "AAPL" for row in rows)
+
+
+def test_parser_rejects_dividend_adjusted_adj_close_only():
+    with pytest.raises(ForecastError, match="Date and Close"):
+        parse_daily_bars("Date,Adj Close,Volume\\n2026-12-15,100,1000\\n", "AAPL")
 
 
 def test_yfinance_is_an_optional_import(monkeypatch):
