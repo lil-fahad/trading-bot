@@ -158,7 +158,7 @@ def test_health_transition_alerts_only_on_change_and_recovery():
     assert transitions.observe(("storage_low",)) == ("degraded", ("storage_low",))
     assert transitions.observe(("storage_low",)) is None
     assert transitions.observe(("storage_low", "ai_api_unreachable")) == (
-        "degraded", ("storage_low", "ai_api_unreachable")
+        "degraded", ("ai_api_unreachable", "storage_low")
     )
     assert transitions.observe(("ai_api_unreachable",)) == ("recovered", ("storage_low",))
     assert transitions.observe(()) == ("recovered", ("ai_api_unreachable",))
