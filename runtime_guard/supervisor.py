@@ -162,14 +162,14 @@ def supervise(
                 else:
                     transitions = HealthTransitions()
 
-                    def inspect_health() -> None:
+                    def inspect_health() -> tuple[str, ...]:
                         try:
                             issues = tuple(healthcheck())
                         except Exception:
                             issues = ("healthcheck_internal_error",)
                         transition = transitions.observe(issues)
                         if transition is None:
-                            return
+                            return issues
                         state, changed = transition
                         details = ", ".join(changed)
                         if state == "degraded":
@@ -178,8 +178,11 @@ def supervise(
                             message = f"تم حل الخلل: ({details})."
                         safe_notify(message + " لم يتم تنفيذ أي تداول.")
                         print(message, file=sys.stderr)
+                        return issues
 
-                    inspect_health()
+                    initial_issues = inspect_health()
+                    if restart_count > 0 and not initial_issues:
+                        safe_notify("تمت إعادة تشغيل العامل بنجاح، وفحوصات الصحة الأولية سليمة. لم يتم تنفيذ أي تداول.")
                     while True:
                         try:
                             exit_code = int(current_process.wait(timeout=health_interval_seconds))
