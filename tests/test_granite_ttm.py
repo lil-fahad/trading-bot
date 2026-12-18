@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 from pathlib import Path
+import sys
+from types import SimpleNamespace
 
 import pytest
 
@@ -67,6 +69,7 @@ def test_granite_ttm_loads_lazily_and_returns_requested_point_forecast():
         calls.append((cache_dir, local_only))
         return FakePipeline()
 
+    sys.modules["pandas"] = SimpleNamespace(DataFrame=lambda data: data, bdate_range=lambda **kwargs: list(range(kwargs["periods"])))
     predictor = GraniteTTMPredictor("cache", loader=loader)
     assert calls == []
     assert predictor([100.0] * 12, 2) == [101.0, 102.0]
@@ -74,6 +77,7 @@ def test_granite_ttm_loads_lazily_and_returns_requested_point_forecast():
 
 
 def test_granite_ttm_rejects_invalid_context_and_horizon():
+    sys.modules["pandas"] = SimpleNamespace(DataFrame=lambda data: data, bdate_range=lambda **kwargs: list(range(kwargs["periods"])))
     predictor = GraniteTTMPredictor(pipeline=FakePipeline())
     with pytest.raises(ValueError, match="at least 8"):
         predictor([100.0] * 7, 2)
