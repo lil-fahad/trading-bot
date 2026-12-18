@@ -54,11 +54,13 @@ class GraniteTTMPredictor:
         local_files_only: bool = True,
         loader: Callable | None = None,
         pipeline=None,
+        frame_factory: Callable[[list[float]], object] | None = None,
     ):
         self.cache_dir = Path(cache_dir)
         self.local_files_only = local_files_only
         self._loader = loader or load_pipeline
         self._pipeline = pipeline
+        self._frame_factory = frame_factory
 
     def _ensure_pipeline(self):
         if self._pipeline is None:
@@ -71,16 +73,18 @@ class GraniteTTMPredictor:
         values = [float(value) for value in prices]
         if len(values) < 8 or any(not math.isfinite(v) or v <= 0 for v in values):
             raise ValueError("Granite TTM needs at least 8 positive finite closes.")
-        try:
-            import pandas as pd
-        except ImportError as exc:
-            raise RuntimeError("Install requirements-granite-ttm.txt.") from exc
-
         context = values[-CONTEXT_LENGTH:]
-        frame = pd.DataFrame({
-            "timestamp": pd.bdate_range(end="2026-01-02", periods=len(context)),
-            "close": context,
-        })
+        if self._frame_factory is not None:
+            frame = self._frame_factory(context)
+        else:
+            try:
+                import pandas as pd
+            except ImportError as exc:
+                raise RuntimeError("Install requirements-granite-ttm.txt.") from exc
+            frame = pd.DataFrame({
+                "timestamp": pd.bdate_range(end="2026-01-02", periods=len(context)),
+                "close": context,
+            })
         forecast_frame = self._ensure_pipeline()(frame)
         if not hasattr(forecast_frame, "columns"):
             raise ValueError("Granite TTM returned an unsupported forecast table.")
