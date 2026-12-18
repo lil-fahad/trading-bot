@@ -62,21 +62,21 @@ class FakeOutput:
         raise KeyError(key)
 
 
-def test_granite_ttm_loads_lazily_and_returns_requested_point_forecast():
+def test_granite_ttm_loads_lazily_and_returns_requested_point_forecast(monkeypatch):
     calls = []
 
     def loader(cache_dir: Path, local_only: bool):
         calls.append((cache_dir, local_only))
         return FakePipeline()
 
-    sys.modules["pandas"] = SimpleNamespace(DataFrame=lambda data: data, bdate_range=lambda **kwargs: list(range(kwargs["periods"])))
+    monkeypatch.setitem(sys.modules, "pandas", SimpleNamespace(DataFrame=lambda data: data, bdate_range=lambda **kwargs: list(range(kwargs["periods"]))))
     predictor = GraniteTTMPredictor("cache", loader=loader)
     assert calls == []
     assert predictor([100.0] * 12, 2) == [101.0, 102.0]
     assert calls == [(Path("cache"), True)]
 
 
-def test_granite_ttm_rejects_invalid_context_and_horizon():
+def test_granite_ttm_rejects_invalid_context_and_horizon(monkeypatch):
     sys.modules["pandas"] = SimpleNamespace(DataFrame=lambda data: data, bdate_range=lambda **kwargs: list(range(kwargs["periods"])))
     predictor = GraniteTTMPredictor(pipeline=FakePipeline())
     with pytest.raises(ValueError, match="at least 8"):
