@@ -1,13 +1,10 @@
 """Low-noise, read-only health probes for the long-running Telegram worker."""
 from __future__ import annotations
 
-import math
-import os
 import re
 import shutil
 import sqlite3
 import time
-import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -81,7 +78,7 @@ def _ai_issues(env: Mapping[str, str], urlopen: Callable) -> list[str]:
     base_url = str(
         env.get("AI_BASE_URL", "https://generativelanguage.googleapis.com/v1beta/openai/")
     ).strip()
-    if not base_url.startswith(("https://", "http://")):
+    if not base_url.startswith("https://"):
         return ["ai_api_unreachable"]
     url = urllib.parse.urljoin(base_url.rstrip("/") + "/", "models")
     request = urllib.request.Request(url, headers={"Authorization": f"Bearer {api_key}"})
@@ -95,13 +92,16 @@ def _ai_issues(env: Mapping[str, str], urlopen: Callable) -> list[str]:
 
 def _storage_issues(env: Mapping[str, str], data_dir: Path, disk_usage: Callable) -> list[str]:
     minimum = _positive_int(env, "AUTOPILOT_MIN_FREE_BYTES", _DEFAULT_MIN_FREE_BYTES)
+    issues: list[str] = []
     if minimum < 0:
-        return ["health_config_invalid"]
-    try:
-        free = int(disk_usage(data_dir).free)
-    except Exception:
-        return ["storage_unavailable"]
-    issues = ["storage_low"] if free < minimum else []
+        issues.append("health_config_invalid")
+    else:
+        try:
+            free = int(disk_usage(data_dir).free)
+            if free < minimum:
+                issues.append("storage_low")
+        except Exception:
+            issues.append("storage_unavailable")
 
     for path in sorted(data_dir.rglob("*")):
         if not path.is_file() or path.suffix.lower() not in {".db", ".sqlite", ".sqlite3"}:
