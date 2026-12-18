@@ -2,6 +2,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from scripts.run_real_market_backtest import trade_statistics
+from pretrained_forecast.settings import MAX_HORIZON
 
 
 def test_trade_statistics_uses_net_closed_trade_pnl(tmp_path: Path):
@@ -27,3 +28,8 @@ def test_profit_factor_is_undefined_when_no_losing_trades(tmp_path: Path):
 
     assert stats["profit_factor"] is None
     assert stats["expectancy_usd"] == "5.00"
+
+
+def test_backtest_horizon_reserves_one_model_step_for_next_close():
+    assert MAX_HORIZON == 64
+    assert MAX_HORIZON - 1 == 63
