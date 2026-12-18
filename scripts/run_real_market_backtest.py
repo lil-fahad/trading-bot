@@ -40,20 +40,25 @@ def trade_statistics(path: Path) -> dict:
     }
 
 
-def validate_session_coverage(bars, symbol: str) -> int:
+def validate_session_coverage(bars, symbol: str, start_date: date, end_date_exclusive: date) -> int:
     if not bars:
         raise RuntimeError(f"{symbol}: no validated price bars.")
     dates = [bar.date for bar in bars]
     if any(left >= right for left, right in zip(dates, dates[1:])):
         raise RuntimeError(f"{symbol}: price dates are not strictly increasing.")
-    expected = tuple(nyse_sessions(dates[0], dates[-1]))
-    actual = set(dates)
-    missing = [day for day in expected if day not in actual]
-    if missing:
+    if end_date_exclusive <= start_date:
+        raise RuntimeError("The requested backtest date range is empty.")
+    expected = tuple(nyse_sessions(start_date, end_date_exclusive - timedelta(days=1)))
+    actual = tuple(dates)
+    if actual != expected:
+        actual_set, expected_set = set(actual), set(expected)
+        missing = sorted(expected_set - actual_set)
+        unexpected = sorted(actual_set - expected_set)
         sample = ", ".join(day.isoformat() for day in missing[:5])
         raise RuntimeError(
-            f"{symbol}: {len(missing)} NYSE sessions are missing from the data sample "
-            f"(examples: {sample}); refusing to backtest a gapped series."
+            f"{symbol}: data does not cover the requested NYSE sessions "
+            f"(missing={len(missing)}, unexpected={len(unexpected)}; examples={sample}); "
+            "refusing to backtest a partial or gapped series."
         )
     return len(expected)
 
@@ -68,7 +73,7 @@ def run_symbol(args, symbol: str, start_date: date, end_date: date, output: Path
     raw_csv = output / "prices" / f"{symbol}.csv"
     write_bars_csv(raw_csv, rows)
     bars = load_prices_csv(raw_csv, symbol=symbol)
-    expected_sessions = validate_session_coverage(bars, symbol)
+    expected_sessions = validate_session_coverage(bars, symbol, start_date, end_date)
     data_sha256 = hashlib.sha256(raw_csv.read_bytes()).hexdigest()
 
     forecaster = PretrainedForecastForecaster(
@@ -157,7 +162,7 @@ def main() -> int:
         parser.error("--rebalance-every must be positive")
 
     start_date = args.start_date or (date.today() - timedelta(days=365 * args.years))
-    end_date = date.today() + timedelta(days=1)
+    end_date = date.today()  # exclusive; avoids using an unfinished current NYSE session
     args.output.mkdir(parents=True, exist_ok=True)
     summaries = []
     ledger = args.output / "paper-ledger.sqlite3"

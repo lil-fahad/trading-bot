@@ -262,3 +262,22 @@ All capabilities are disabled by default:
 The optional FastAPI adapter is created only by calling `quant_stack.api.create_app` after installing `requirements-quant-api.txt`. It uses FastAPI lifespan for resource registration/cleanup and runs synchronous Quant work through `asyncio.to_thread`; it is not part of the Telegram long-polling process.
 
 The real-market paper-backtest workflow uses the separately pinned `requirements-market-data.txt` extra. Yahoo Finance is the default source for that explicit workflow, with adjusted daily closes and a recorded input hash. Stooq remains selectable manually, but no silent provider fallback occurs. Yahoo Finance data is intended for personal/research use and remains subject to the provider's terms. Missing NYSE sessions, malformed prices, and incomplete samples fail closed. No real orders or deployment are performed by these workflows.
+
+
+
+### Running the optional Quant API
+
+The API is a separate process; it is not part of the Telegram worker. Install the optional extras and cache the model weights before enabling it:
+
+```bash
+python -m pip install -r requirements-sim.txt -r requirements-market-data.txt -r requirements-pretrained.txt -r requirements-quant-api.txt
+python -m pretrained_forecast download --model chronos-bolt-tiny --cache-dir models/pretrained --device cpu
+export QUANT_STACK_ENABLED=true
+export QUANT_API_ENABLED=true
+export PRETRAINED_FORECAST_ENABLED=true
+# Only set this for paper replay; research mode does not need it.
+export QUANT_PAPER_ENABLED=false
+uvicorn quant_stack.asgi:app_factory --factory
+```
+
+Paper replay is enabled separately with `QUANT_PAPER_ENABLED=true`. The API never starts a nested event loop, never downloads model weights at startup, and never supports live execution. Keep all flags false in the deployed Telegram worker.
