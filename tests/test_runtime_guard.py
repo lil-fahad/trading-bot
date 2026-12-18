@@ -7,6 +7,7 @@ from runtime_guard.supervisor import (
     RestartPolicy,
     validate_environment,
     supervise,
+    acquire_instance_lock,
 )
 
 
@@ -165,3 +166,15 @@ def test_sigterm_is_forwarded_and_does_not_restart_worker(monkeypatch):
     assert result == 128 + signal.SIGTERM
     assert forwarded == [signal.SIGTERM]
     assert len(calls) == 1
+
+
+def test_instance_lock_rejects_duplicate_worker_on_shared_data_volume(tmp_path):
+    first = acquire_instance_lock(tmp_path)
+    try:
+        with pytest.raises(RuntimeError, match="Another Telegram worker"):
+            acquire_instance_lock(tmp_path)
+    finally:
+        first.close()
+
+    second = acquire_instance_lock(tmp_path)
+    second.close()
