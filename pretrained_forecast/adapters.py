@@ -195,7 +195,7 @@ def _call_chronos(pipeline, prices: list[float], horizon: int, levels: tuple[flo
             )
     if hasattr(pipeline, "predict_quantiles"):
         return pipeline.predict_quantiles(
-            context=context,
+            inputs=context,
             prediction_length=horizon,
             quantile_levels=list(levels),
         )

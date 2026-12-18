@@ -1,0 +1,5 @@
+# Optional historical US market-data adapter; installed only by the explicit backtest workflow.
+# yfinance is for personal/research use; data rights remain subject to Yahoo Finance terms.
+# curl-cffi 0.17+ requires a newer certifi than the legacy application lock pins.
+certifi>=2026.10.19
+yfinance==1.9.0
