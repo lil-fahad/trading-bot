@@ -1,0 +1,93 @@
+import subprocess
+
+import pytest
+
+from runtime_guard.supervisor import (
+    MAX_RESTARTS,
+    RestartPolicy,
+    validate_environment,
+    supervise,
+)
+
+
+TOKEN = "123456789:" + ("A" * 35)
+
+
+def test_preflight_rejects_missing_telegram_credentials(tmp_path):
+    with pytest.raises(ValueError, match="TELEGRAM_BOT_TOKEN"):
+        validate_environment({}, tmp_path)
+
+
+@pytest.mark.parametrize("chat_id", ["0", "-1", "not-a-number", str(2**53)])
+def test_preflight_rejects_invalid_owner_chat_id(tmp_path, chat_id):
+    env = {"TELEGRAM_BOT_TOKEN": TOKEN, "TELEGRAM_OWNER_CHAT_ID": chat_id}
+    with pytest.raises(ValueError, match="TELEGRAM_OWNER_CHAT_ID"):
+        validate_environment(env, tmp_path)
+
+
+def test_preflight_accepts_valid_owner_and_writable_data_dir(tmp_path):
+    env = {"TELEGRAM_BOT_TOKEN": TOKEN, "TELEGRAM_OWNER_CHAT_ID": "12345"}
+    validate_environment(env, tmp_path)
+
+
+def test_supervisor_restarts_with_bounded_exponential_backoff():
+    exits = iter([1, 2, 0])
+    calls = []
+    delays = []
+    alerts = []
+
+    class FakeProcess:
+        def __init__(self, command, **kwargs):
+            calls.append(command)
+            self.returncode = next(exits)
+
+        def wait(self):
+            return self.returncode
+
+    result = supervise(
+        ["python", "-m", "telegram_bridge.worker"],
+        {"TELEGRAM_BOT_TOKEN": TOKEN, "TELEGRAM_OWNER_CHAT_ID": "12345"},
+        policy=RestartPolicy(max_restarts=3, base_delay_seconds=2, max_delay_seconds=10),
+        process_factory=FakeProcess,
+        sleeper=delays.append,
+        notifier=lambda env, message: alerts.append(message),
+    )
+
+    assert result == 0
+    assert len(calls) == 3
+    assert delays == [2, 4]
+    assert len(alerts) == 2
+
+
+def test_supervisor_stops_after_restart_budget_is_exhausted():
+    calls = []
+    delays = []
+
+    class CrashingProcess:
+        def __init__(self, command, **kwargs):
+            calls.append(command)
+            self.returncode = 17
+
+        def wait(self):
+            return self.returncode
+
+    result = supervise(
+        ["python", "-m", "telegram_bridge.worker"],
+        {"TELEGRAM_BOT_TOKEN": TOKEN, "TELEGRAM_OWNER_CHAT_ID": "12345"},
+        policy=RestartPolicy(max_restarts=2, base_delay_seconds=1, max_delay_seconds=5),
+        process_factory=CrashingProcess,
+        sleeper=delays.append,
+        notifier=lambda env, message: None,
+    )
+
+    assert result == 17
+    assert len(calls) == 3
+    assert delays == [1, 2]
+
+
+def test_restart_policy_rejects_unbounded_or_invalid_values():
+    with pytest.raises(ValueError):
+        RestartPolicy(max_restarts=-1)
+    with pytest.raises(ValueError):
+        RestartPolicy(base_delay_seconds=0)
+    assert MAX_RESTARTS == 3
