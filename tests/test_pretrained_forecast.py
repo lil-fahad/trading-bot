@@ -46,7 +46,8 @@ class FakeChronos:
     def __init__(self):
         self.calls = 0
 
-    def predict_quantiles(self, context, prediction_length, quantile_levels):
+    def predict_quantiles(self, inputs, prediction_length, quantile_levels):
+        context = inputs
         self.calls += 1
         if hasattr(context, "detach"):
             context = context.detach().cpu().tolist()
