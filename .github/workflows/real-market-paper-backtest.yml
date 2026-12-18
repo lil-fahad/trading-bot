@@ -82,7 +82,10 @@ jobs:
           with tarfile.open(archive, "r:gz") as handle:
               handle.extractall(dest, filter="data")
           PY
-          python -m pip install -r /tmp/backtest-source/requirements.lock -r requirements-sim.txt -r requirements-pretrained.txt -r requirements-market-data.txt
+          python -m pip install -r /tmp/backtest-source/requirements.lock -r requirements-sim.txt -r requirements-pretrained.txt
+          # The optional Yahoo adapter has a newer certifi floor than the legacy app lock.
+          python -m pip install --upgrade "certifi>=2026.10.19"
+          python -m pip install -r requirements-market-data.txt
 
       - name: Download pinned Chronos-Bolt Tiny checkpoint
         run: python -m pretrained_forecast download --model chronos-bolt-tiny --cache-dir models/pretrained --device cpu

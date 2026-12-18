@@ -24,4 +24,4 @@ def pytest_configure(config):
             handle.extractall(dest, filter="data")
         source = str(dest)
     if source not in sys.path:
-        sys.path.insert(0, source)
+        sys.path.append(source)
