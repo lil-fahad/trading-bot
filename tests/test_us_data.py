@@ -64,3 +64,35 @@ def test_provider_selection_never_silently_falls_back(monkeypatch):
     monkeypatch.setattr("pretrained_forecast.us_data.fetch_stooq", lambda *a, **k: called.append("stooq") or [])
     fetch_us_daily("AAPL", source="yfinance")
     assert called == ["yfinance"]
+
+
+class CorporateActionFrame:
+    empty = False
+
+    def iterrows(self):
+        return [
+            (date(2026, 12, 15), {"Close": 100.0, "Volume": 1000, "Dividends": 0.0, "Stock Splits": 0.0}),
+            (date(2026, 12, 16), {"Close": 49.0, "Volume": 1200, "Dividends": 1.0, "Stock Splits": 2.0}),
+        ]
+
+
+def test_yfinance_uses_raw_execution_close_and_preserves_corporate_actions(monkeypatch):
+    calls = []
+
+    class FakeTicker:
+        def __init__(self, symbol):
+            calls.append(("ticker", symbol))
+
+        def history(self, **kwargs):
+            calls.append(("history", kwargs))
+            return CorporateActionFrame()
+
+    monkeypatch.setitem(sys.modules, "yfinance", SimpleNamespace(Ticker=FakeTicker))
+    rows = fetch_yfinance("AAPL", start=date(2026, 12, 1), end=date(2026, 12, 18))
+
+    assert calls[1][1]["auto_adjust"] is False
+    assert calls[1][1]["actions"] is True
+    assert rows[0]["close"] == "100"
+    assert rows[1]["close"] == "49"
+    assert rows[1]["dividend"] == "1"
+    assert rows[1]["split_ratio"] == "2"
