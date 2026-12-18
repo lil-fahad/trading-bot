@@ -80,6 +80,16 @@ class MetricsTests(unittest.TestCase):
 
 
 class SimulateTests(unittest.TestCase):
+    def test_short_positions_fail_closed_by_default(self):
+        series = bars("AAPL", ["100", "90"])
+        result = simulate(
+            zero_cost(),
+            series,
+            [signal("AAPL", series[0].date, 1, "short", signal_id="short-default")],
+        )
+        self.assertEqual(result.lots, ())
+        self.assertEqual(result.scores[0].status, "rejected")
+        self.assertEqual(result.cash, Decimal("10000.00"))
     def test_signal_close_matches_buy_and_hold_and_drawdown(self):
         series = bars("AAPL", ["100", "150", "120", "130"])
         result = simulate(
@@ -152,7 +162,7 @@ class SimulateTests(unittest.TestCase):
     def test_short_profit_and_capacity_rejection(self):
         series = bars("AAPL", ["100", "90"])
         short = simulate(
-            zero_cost(fraction=Decimal("0.5")),
+            zero_cost(fraction=Decimal("0.5"), allow_short=True),
             series,
             [signal("AAPL", series[0].date, 1, "short", signal_id="short")],
         )
