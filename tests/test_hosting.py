@@ -50,6 +50,19 @@ def test_workflow_builds_ghcr_and_keeps_deploy_off():
     assert "ALERTS_WATCHLIST" in example
 
 
+def test_temporary_telegram_session_is_manual_and_bounded():
+    workflow = (ROOT / ".github/workflows/telegram-session.yml").read_text(encoding="utf-8")
+    assert "workflow_dispatch:" in workflow
+    assert "schedule:" not in workflow
+    assert "TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}" in workflow
+    assert "TELEGRAM_OWNER_CHAT_ID: ${{ secrets.TELEGRAM_OWNER_CHAT_ID }}" in workflow
+    assert "if: github.ref == 'refs/heads/main'" in workflow
+    assert "timeout --signal=INT --kill-after=15s 5m" in workflow
+    assert "DEPLOY_SSH_KEY" not in workflow
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert "SQLite state are temporary" in readme
+
+
 def test_source_part_checksums_match_the_dockerfile():
     dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
     hashes = re.findall(r"[0-9a-f]{64}", dockerfile)
