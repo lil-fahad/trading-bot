@@ -37,7 +37,8 @@ from sim_portfolio.market import (  # noqa: E402
     nyse_calendar,
     nyse_sessions,
 )
-from sim_portfolio.metrics import max_drawdown, sharpe_ratio, win_rate  # noqa: E402\nfrom sim_portfolio.ledger import config_from_dict, config_to_dict  # noqa: E402
+from sim_portfolio.metrics import max_drawdown, sharpe_ratio, win_rate  # noqa: E402
+from sim_portfolio.ledger import config_from_dict, config_to_dict  # noqa: E402
 from sim_portfolio.__main__ import main  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -83,9 +84,13 @@ class SimulateTests(unittest.TestCase):
     def test_benchmark_matches_fractional_initial_exposure(self):
         series = bars("AAPL", ["100", "130"])
         config = zero_cost(fraction=Decimal("0.10"))
-        result = simulate(config, series, [])
+        result = simulate(
+            config,
+            series,
+            [signal("AAPL", series[0].date, 1, "long", signal_id="matched-benchmark")],
+        )
         self.assertEqual(result.marks[-1].benchmark_equity, Decimal("10300.00"))
-        self.assertEqual(result.marks[-1].equity, Decimal("10000.00"))
+        self.assertEqual(result.marks[-1].equity, Decimal("10300.00"))
 
     def test_short_positions_fail_closed_by_default(self):
         series = bars("AAPL", ["100", "90"])
