@@ -54,12 +54,12 @@ def test_fastapi_lifespan_and_off_loop_quant_run():
 
     flags = FeatureFlags(quant_stack_enabled=True, quant_api_enabled=True)
     service = ThreadCheckingService(FakeMarket(), FakeForecast(), flags=flags)
-    app = create_app(service, flags=flags)
+    app = create_app(service, flags=flags, api_key="quant-test-key-xxxxxxxxxxxxxxxxxxxxxxxx")
 
     with TestClient(app) as client:
         assert app.state.quant_service is service
         assert client.get("/health").json()["status"] == "ok"
-        response = client.post("/runs", json={
+        response = client.post("/runs", headers={"Authorization": "Bearer quant-test-key-xxxxxxxxxxxxxxxxxxxxxxxx"}, json={
             "symbol": "AAPL",
             "start": "2026-12-01",
             "end": "2026-12-18",
