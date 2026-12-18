@@ -1,3 +1,4 @@
 # Optional API/test extra. Not installed in the Telegram worker image.
 fastapi==0.168.3
 httpx==0.28.1
+uvicorn==0.58.0
