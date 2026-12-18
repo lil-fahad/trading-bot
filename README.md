@@ -154,7 +154,7 @@ python -m sim_portfolio replay \
 python -m unittest discover -s tests -v
 ```
 
-The files in `examples/us_nyse/` are synthetic fixtures, not a market-data download. Price CSV columns: `date`, `close`, and optional `symbol`. `date` is an NYSE session date. Signal CSV columns: `symbol`, `as_of`, `horizon`, `direction` (`long`, `short`, or `flat`), and optional `source`. The Arabic Telegram text is available from `read_only_summary_command` only when `enabled=True` and the sender is the owner; the default is off, and the handler ignores every other command.
+The files in `examples/us_nyse/` are synthetic fixtures, not a market-data download. Price CSV columns: `date`, `close`, and optional `symbol`, `dividend`, and `split_ratio`. `close` is the raw execution close; `dividend` is the per-share USD cash distribution on the ex-date; `split_ratio` is the share multiplier (1 when no split). `date` is an NYSE session date. Signal CSV columns: `symbol`, `as_of`, `horizon`, `direction` (`long`, `short`, or `flat`), and optional `source`. The Arabic Telegram text is available from `read_only_summary_command` only when `enabled=True` and the sender is the owner; the default is off, and the handler ignores every other command.
 
 ## Checks
 
@@ -261,7 +261,7 @@ All capabilities are disabled by default:
 
 The optional FastAPI adapter is created only by calling `quant_stack.api.create_app` after installing `requirements-quant-api.txt`. It uses FastAPI lifespan for resource registration/cleanup and runs synchronous Quant work through `asyncio.to_thread`; it is not part of the Telegram long-polling process.
 
-The real-market paper-backtest workflow uses the separately pinned `requirements-market-data.txt` extra. Yahoo Finance is the default source for that explicit workflow, with adjusted daily closes and a recorded input hash. Stooq remains selectable manually, but no silent provider fallback occurs. Yahoo Finance data is intended for personal/research use and remains subject to the provider's terms. Missing NYSE sessions, malformed prices, and incomplete samples fail closed. No real orders or deployment are performed by these workflows.
+The real-market paper-backtest workflow uses the separately pinned `requirements-market-data.txt` extra and Yahoo Finance raw `Close` values (`auto_adjust=False`) for fills. Dividends and split ratios are retrieved separately, stored with each bar, and applied to positions and the buy-and-hold benchmark; adjusted close is not used as an executable fill. Short entries are disabled in this backtest until reliable borrow-fee data can be included. Stooq remains available for explicit data downloads, but is not accepted by the corporate-action-aware backtest because it does not provide a complete corporate-action feed. Yahoo Finance data is intended for personal/research use and remains subject to the provider's terms. Missing NYSE sessions, malformed prices, and incomplete samples fail closed. No real orders or deployment are performed by these workflows.
 
 
 
