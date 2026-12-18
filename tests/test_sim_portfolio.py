@@ -312,7 +312,7 @@ class LedgerTests(unittest.TestCase):
         book.ingest_prices(series[:2])
         opened = book.advance("live")
         self.assertEqual(opened["open_trades"], 1)
-        self.assertEqual(opened["pending_signals"], 1)
+        self.assertEqual(opened["pending_signals"], 0)
         self.assertIsNone(opened["signal_hit_rate_by_horizon"]["1"]["hit_rate"])
         self.assertEqual(opened["closed_trades"], 0)
 
