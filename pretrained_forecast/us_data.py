@@ -174,6 +174,7 @@ def fetch_yfinance(
         raise ForecastError(f"Yahoo Finance returned no daily rows for {ticker}.")
 
     lines = ["Date,Close,Volume,Dividends,Stock Splits"]
+    previous_close: float | None = None
     try:
         for stamp, row in frame.iterrows():
             close = row.get("Close")
@@ -190,6 +191,11 @@ def fetch_yfinance(
             split_value = float(split)
             if not math.isfinite(dividend_value) or dividend_value < 0 or not math.isfinite(split_value) or split_value < 0:
                 raise ForecastError(f"Yahoo Finance returned an invalid corporate action for {ticker}.")
+            if previous_close is not None and split_value not in (0.0, 1.0) and (split_value > 1.25 or split_value < 0.8):
+                observed_price_ratio = previous_close / close_value
+                if abs((observed_price_ratio / split_value) - 1.0) <= 0.25:
+                    raise ForecastError(f"Yahoo Finance Close appears not to be split-adjusted for {ticker}.")
+            previous_close = close_value
             lines.append(
                 f"{day},{close_value:.12g},{'' if volume is None else volume},"
                 f"{dividend_value:.12g},{split_value:.12g}"
