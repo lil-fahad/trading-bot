@@ -8,7 +8,10 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 def test_image_is_a_poller_without_a_port():
     dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
     assert "EXPOSE" not in dockerfile
-    assert 'CMD ["python", "-m", "telegram_bridge.worker"]' in dockerfile
+    assert 'CMD ["python", "-m", "runtime_guard.supervisor"]' in dockerfile
+    assert "COPY runtime_guard /app/runtime_guard" in dockerfile
+    supervisor = (ROOT / "runtime_guard/supervisor.py").read_text(encoding="utf-8")
+    assert '[sys.executable, "-m", "telegram_bridge.worker"]' in supervisor
     compose = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
     assert "unless-stopped" in compose
     assert "ports:" not in compose
