@@ -1,6 +1,6 @@
 """Run a real-market, costed, walk-forward paper backtest.
 
-Fetches adjusted Yahoo Finance daily bars by default, uses cached Chronos weights,
+Fetches raw Yahoo Finance closes plus corporate actions, uses cached Chronos weights,
 and writes summary/equity/trade artifacts. This script has no broker integration.
 """
 from __future__ import annotations
@@ -94,6 +94,7 @@ def run_symbol(args, symbol: str, start_date: date, end_date: date, output: Path
         slippage_bps=Decimal(args.slippage_bps),
         fraction=Decimal(args.position_fraction),
         max_gross_fraction=Decimal("1"),
+        allow_short=False,
     )
     summary = SimulatedPortfolio.replay(
         ledger,
@@ -111,7 +112,10 @@ def run_symbol(args, symbol: str, start_date: date, end_date: date, output: Path
         "symbol": symbol,
         "source": args.source,
         "currency": "USD",
-        "adjustment_policy": "auto_adjusted" if args.source == "yfinance" else "provider_defined",
+        "adjustment_policy": "raw_close_plus_explicit_corporate_actions" if args.source == "yfinance" else "provider_defined_raw_close",
+        "corporate_actions": "dividends credited/debited and split ratios applied to held quantities",
+        "short_positions_enabled": False,
+        "short_borrow_cost_policy": "short positions disabled until reliable borrow-fee data is available",
         "retrieved_at_utc": datetime.now(timezone.utc).isoformat(),
         "requested_start": start_date.isoformat(),
         "requested_end_exclusive": end_date.isoformat(),
@@ -187,7 +191,8 @@ def main() -> int:
         "expected_nyse_sessions", "missing_nyse_sessions", "data_sha256",
         "total_return", "benchmark_return", "excess_return", "max_drawdown",
         "sharpe", "win_rate", "profit_factor", "expectancy_usd", "closed_trades",
-        "open_trades", "rejected_trades",
+        "open_trades", "rejected_trades", "short_positions_enabled",
+        "adjustment_policy", "corporate_actions",
     ]
     with (args.output / "summary.csv").open("w", encoding="utf-8", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=fields)
