@@ -154,7 +154,7 @@ python -m sim_portfolio replay \
 python -m unittest discover -s tests -v
 ```
 
-The files in `examples/us_nyse/` are synthetic fixtures, not a market-data download. Price CSV columns: `date`, `close`, and optional `symbol`, `dividend`, and `split_ratio`. `close` is the raw execution close; `dividend` is the per-share USD cash distribution on the ex-date; `split_ratio` is the share multiplier (1 when no split). `date` is an NYSE session date. Signal CSV columns: `symbol`, `as_of`, `horizon`, `direction` (`long`, `short`, or `flat`), and optional `source`. The Arabic Telegram text is available from `read_only_summary_command` only when `enabled=True` and the sender is the owner; the default is off, and the handler ignores every other command.
+The files in `examples/us_nyse/` are synthetic fixtures, not a market-data download. Price CSV columns: `date`, `close`, and optional `symbol`, `dividend`, and `split_ratio`. `close` must be split-adjusted but not dividend-adjusted; `dividend` is the cash distribution per split-adjusted share on the ex-date; `split_ratio` is recorded as corporate-action provenance and is not applied to quantities again. `date` is an NYSE session date. Signal CSV columns: `symbol`, `as_of`, `horizon`, `direction` (`long`, `short`, or `flat`), and optional `source`. The Arabic Telegram text is available from `read_only_summary_command` only when `enabled=True` and the sender is the owner; the default is off, and the handler ignores every other command.
 
 ## Checks
 
