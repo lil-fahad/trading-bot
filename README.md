@@ -229,7 +229,7 @@ PRETRAINED_FORECAST_CACHE_DIR=/data/models/pretrained
 
 The pretrained adapter implements the portfolio Forecaster interface. The portfolio calls it once per historical price prefix, so each prediction sees only data available through that session. The simulator then applies next-session fills, configured fees and slippage, and compares the resulting equity curve with buy-and-hold.
 
-The model is opt-in and uses cached weights only by default. Install the model dependencies and cache the selected checkpoint before running:
+The benchmark uses the same initial per-symbol allocation and gross-exposure cap as the simulated strategy; unallocated cash remains in cash rather than silently comparing a 10%-sized strategy with a fully invested benchmark. This is a matched-initial-exposure buy-and-hold reference, not a risk-adjusted alpha claim. The model is opt-in and uses cached weights only by default. Install the model dependencies and cache the selected checkpoint before running:
 
 ```python
 from decimal import Decimal
