@@ -316,7 +316,7 @@ def test_walk_forward_naive_and_skipped_models(tmp_path):
     assert report["rows"][0]["rmse"] == pytest.approx(1)
     predictors, skipped = build_predictors(probes={"chronos-bolt": False, "timesfm": False})
     assert list(predictors) == ["naive"]
-    assert {item["model"] for item in skipped} == {"chronos-bolt", "chronos-finetuned", "timesfm"}
+    assert {item["model"] for item in skipped} == {"chronos-bolt", "chronos-finetuned", "timesfm", "granite-ttm"}
     text = render_markdown(report)
     assert "Not financial advice" in text
     assert FUTURE_MODEL
@@ -330,6 +330,7 @@ def test_walk_forward_naive_and_skipped_models(tmp_path):
     assert saved["rows"][0]["model"] == "naive"
     assert saved["rows"][0]["symbol"] == "MSFT"
     assert any(item["model"] == "timesfm" for item in saved["skipped"])
+    assert any(item["model"] == "granite-ttm" for item in saved["skipped"])
     output = tmp_path / "ft"
     assert main(["finetune", "--csv", str(csv_path), "--symbol", "MSFT", "--output", str(output),
                  "--holdout-sessions", "8", "--min-context", "12", "--steps", "3", "--horizon", "2"]) == 0
