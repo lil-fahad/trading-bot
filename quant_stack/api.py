@@ -2,21 +2,33 @@
 from __future__ import annotations
 
 import asyncio
+import hmac
+import os
 from contextlib import asynccontextmanager
 from datetime import date
 
 from .config import FeatureFlags
 from .contracts import QuantRunRequest
-from .errors import FeatureDisabledError, OptionalDependencyError, QuantStackError
+from .errors import (
+    ConfigurationError,
+    FeatureDisabledError,
+    OptionalDependencyError,
+    QuantStackError,
+)
 
 
-def create_app(service, *, flags: FeatureFlags | None = None):
+def create_app(service, *, flags: FeatureFlags | None = None, api_key: str | None = None):
     resolved_flags = flags or FeatureFlags.from_env()
     if not resolved_flags.quant_api_enabled:
         raise FeatureDisabledError("QUANT_API_ENABLED is false.")
 
+    secret = os.environ.get("QUANT_API_KEY", "") if api_key is None else str(api_key)
+    secret = secret.strip()
+    if len(secret) < 32:
+        raise ConfigurationError("QUANT_API_KEY must be configured with at least 32 characters.")
+
     try:
-        from fastapi import FastAPI, HTTPException
+        from fastapi import FastAPI, Header, HTTPException
     except ImportError as exc:
         raise OptionalDependencyError(
             "FastAPI is optional. Install requirements-quant-api.txt to run the Quant API."
@@ -29,7 +41,7 @@ def create_app(service, *, flags: FeatureFlags | None = None):
         yield
         app.state.quant_service = None
 
-    app = FastAPI(title="Quant Research API", version="0.1.0", lifespan=lifespan)
+    app = FastAPI(title="Quant Research API", version="0.2.0", lifespan=lifespan)
 
     @app.get("/health")
     async def health():
@@ -40,7 +52,14 @@ def create_app(service, *, flags: FeatureFlags | None = None):
         }
 
     @app.post("/runs")
-    async def create_run(payload: dict):
+    async def create_run(payload: dict, authorization: str | None = Header(default=None)):
+        scheme, separator, supplied = (authorization or "").partition(" ")
+        if scheme.casefold() != "bearer" or not separator or not hmac.compare_digest(supplied, secret):
+            raise HTTPException(
+                status_code=401,
+                detail="Authentication required.",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
         try:
             run_request = QuantRunRequest(
                 symbol=payload["symbol"],
