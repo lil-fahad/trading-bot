@@ -697,5 +697,40 @@ class CorporateActionAccountingTests(unittest.TestCase):
         self.assertEqual(captured, [50.0, 50.5, 51.0, 51.5, 50.0, 51.0, 52.0, 53.0])
 
 
+    def test_replay_persists_corporate_actions_through_sqlite(self):
+        import tempfile
+        from pathlib import Path
+
+        sessions = nyse_sessions(date(2024, 1, 2), date(2024, 1, 10))
+        series = [
+            PriceBar(sessions[0], Decimal("100"), "AAPL"),
+            PriceBar(sessions[1], Decimal("50"), "AAPL", dividend=Decimal("1"), split_ratio=Decimal("2")),
+            PriceBar(sessions[2], Decimal("55"), "AAPL"),
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            summary = SimulatedPortfolio.replay(
+                Path(directory) / "actions.sqlite", "actions", series,
+                [signal("AAPL", sessions[0], 2, "long", signal_id="persist-actions")],
+                config=zero_cost(fill_rule="signal_close"),
+            )
+        self.assertEqual(summary["equity"], "11200.00")
+        self.assertEqual(summary["closed_trades"], 1)
+
+    def test_replay_persists_fail_closed_short_setting(self):
+        import tempfile
+        from pathlib import Path
+
+        sessions = nyse_sessions(date(2024, 1, 2), date(2024, 1, 10))
+        series = [PriceBar(day, Decimal("100"), "AAPL") for day in sessions[:2]]
+        with tempfile.TemporaryDirectory() as directory:
+            summary = SimulatedPortfolio.replay(
+                Path(directory) / "shorts.sqlite", "shorts", series,
+                [signal("AAPL", sessions[0], 1, "short", signal_id="persist-short-gate")],
+                config=zero_cost(fill_rule="signal_close", allow_short=False),
+            )
+        self.assertEqual(summary["closed_trades"], 0)
+        self.assertEqual(summary["rejected_trades"], 1)
+
+
 if __name__ == "__main__":
     unittest.main()
