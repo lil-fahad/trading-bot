@@ -175,7 +175,7 @@ def supervise(
                         if state == "degraded":
                             message = f"تنبيه استباقي: حالة البوت متدهورة ({details})."
                         else:
-                            message = f"استعادة الخدمة: تم حل ({details})."
+                            message = f"تم حل الخلل: ({details})."
                         safe_notify(message + " لم يتم تنفيذ أي تداول.")
                         print(message, file=sys.stderr)
 
