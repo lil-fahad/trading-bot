@@ -72,8 +72,7 @@ def test_granite_ttm_loads_lazily_and_returns_requested_point_forecast():
 
 
 def test_granite_ttm_rejects_invalid_context_and_horizon():
-    sys.modules["pandas"] = SimpleNamespace(DataFrame=lambda data: data, bdate_range=lambda **kwargs: list(range(kwargs["periods"])))
-    predictor = GraniteTTMPredictor(pipeline=FakePipeline())
+    predictor = GraniteTTMPredictor(pipeline=FakePipeline(), frame_factory=lambda values: {"close": values})
     with pytest.raises(ValueError, match="at least 8"):
         predictor([100.0] * 7, 2)
     with pytest.raises(ValueError, match="between 1 and 96"):
