@@ -1,6 +1,6 @@
 # Fahad Telegram Options AI v6
 
-US-equity paper bot for one Telegram owner. Prices are USD. Sessions follow the NYSE calendar in America/New_York (09:30–16:00, or 13:00 on an early-close day). Example tickers are AAPL, MSFT, NVDA, SPY, and SPX. A forecast horizon counts NYSE sessions.
+US-equity paper bot for one Telegram owner. Prices are USD. Sessions follow the NYSE calendar in America/New_York (09:30–16:00, or 13:00 on an early-close day). Example tickers are AAPL, MSFT, NVDA, SPY, and SPX. A trade horizon counts NYSE holding sessions after entry; with `next_close`, the model forecasts one extra session to account for the delayed entry.
 
 It can still answer slash commands, and the owner can also write ordinary Arabic or English. Free text goes to Google Gemini. The model can read quotes, forecasts, scans, the paper book, and P&L. It cannot place a real order or move money. Live brokerage orders are disabled. A paper contract is recorded only after the owner confirms it.
 
