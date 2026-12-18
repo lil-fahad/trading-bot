@@ -41,9 +41,11 @@ def _date(value: object) -> date:
 
 @dataclass(frozen=True)
 class PriceBar:
-    """One NYSE session. ``close`` is the only price the simulator executes against.
+    """One NYSE session with a split-adjusted, dividend-unadjusted close.
 
-    ``date`` is the session date in America/New_York, not a timestamp.
+    ``split_ratio`` records the ex-date action for provenance; it is not applied
+    to quantity because the normalized close series already reflects splits.
+    ``date`` is the America/New_York session date, not a timestamp.
     """
 
     date: date
@@ -73,11 +75,12 @@ class PriceBar:
 
 
 def load_prices_csv(path: Path, symbol: str | None = None) -> list[PriceBar]:
-    """Read local OHLC-like CSV. Required columns: ``date``, ``close``.
+    """Read local CSV with split-adjusted close and optional corporate actions.
 
-    ``symbol`` may be a column. When it is absent, pass ``symbol``. Dates must
-    be NYSE sessions. Extra columns such as ``open`` and ``raw_close`` are
-    ignored. This function only reads the given file.
+    Required columns are ``date`` and ``close``; close must be split-adjusted
+    but not dividend-adjusted. ``dividend`` is cash per split-adjusted share,
+    and ``split_ratio`` is recorded as metadata only. ``symbol`` may be a
+    column or supplied as an argument. Dates must be NYSE sessions.
     """
 
     path = Path(path)
