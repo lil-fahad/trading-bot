@@ -3,10 +3,15 @@ name: real-market-paper-backtest
 on:
   pull_request:
     paths:
-      - "sim_portfolio/pretrained.py"
+      # Any change that can alter forecasts, fills, costs, accounting, metrics,
+      # market data, model dependencies, or the backtest runner must rerun this job.
+      - "sim_portfolio/**"
+      - "pretrained_forecast/**"
       - "scripts/run_real_market_backtest.py"
-      - "pretrained_forecast/us_data.py"
+      - "requirements-sim.txt"
+      - "requirements-pretrained.txt"
       - "requirements-market-data.txt"
+      - "source.part.*"
       - ".github/workflows/real-market-paper-backtest.yml"
   workflow_dispatch:
     inputs:
