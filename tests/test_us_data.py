@@ -81,6 +81,28 @@ class CorporateActionFrame:
         ]
 
 
+def test_yfinance_rejects_close_series_that_repeats_split_adjustment(monkeypatch):
+    class UnadjustedSplitFrame:
+        empty = False
+
+        def iterrows(self):
+            return [
+                (date(2026, 12, 15), {"Close": 100.0, "Volume": 1000, "Dividends": 0.0, "Stock Splits": 0.0}),
+                (date(2026, 12, 16), {"Close": 50.0, "Volume": 1200, "Dividends": 0.0, "Stock Splits": 2.0}),
+            ]
+
+    class FakeTicker:
+        def __init__(self, symbol):
+            self.symbol = symbol
+
+        def history(self, **kwargs):
+            return UnadjustedSplitFrame()
+
+    monkeypatch.setitem(sys.modules, "yfinance", SimpleNamespace(Ticker=FakeTicker))
+    with pytest.raises(ForecastError, match="not to be split-adjusted"):
+        fetch_yfinance("AAPL", start=date(2026, 12, 1), end=date(2026, 12, 18))
+
+
 def test_yfinance_preserves_split_adjusted_close_and_corporate_actions(monkeypatch):
     calls = []
 
