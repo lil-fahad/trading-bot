@@ -171,6 +171,7 @@ def build_predictors(
     probes = probes if probes is not None else {
         "chronos-bolt": dependency_installed("chronos"),
         "timesfm": dependency_installed("timesfm"),
+        "granite-ttm": dependency_installed("tsfm_public"),
     }
     predictors = {"naive": naive_median}
     skipped = []
@@ -201,6 +202,14 @@ def build_predictors(
             predictors["timesfm"] = times_predict
     else:
         skipped.append({"model": "timesfm", "reason": "optional timesfm extra is not installed"})
+    if probes.get("granite-ttm"):
+        granite_predict = _live_predict("granite-ttm", cache_dir, allow_download)
+        if granite_predict is None:
+            skipped.append({"model": "granite-ttm", "reason": "weights are not available for offline use"})
+        else:
+            predictors["granite-ttm"] = granite_predict
+    else:
+        skipped.append({"model": "granite-ttm", "reason": "optional granite-tsfm extra is not installed"})
     return predictors, skipped
 
 
@@ -213,6 +222,20 @@ def _residual_predict(base_predict, artifact: dict):
 
 def _live_predict(model: str, cache_dir: Path | None, allow_download: bool):
     """Return a median callable when weights are local, or when download is explicit."""
+    if model == "granite-ttm":
+        repo_id = "ibm-granite/granite-timeseries-ttm-r2"
+        if not allow_download and not _weights_present(cache_dir, repo_id):
+            return None
+
+        def granite_predict(prices, horizon):
+            from .granite_ttm import GraniteTTMPredictor
+            predictor = GraniteTTMPredictor(
+                cache_dir or "models/pretrained",
+                local_files_only=not allow_download,
+            )
+            return predictor(prices, horizon)
+        return granite_predict
+
     repo_id = {
         "chronos-bolt-tiny": "amazon/chronos-bolt-tiny",
         "timesfm-2.5": "google/timesfm-2.5-200m-pytorch",
