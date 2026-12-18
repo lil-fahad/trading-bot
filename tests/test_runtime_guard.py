@@ -178,3 +178,47 @@ def test_instance_lock_rejects_duplicate_worker_on_shared_data_volume(tmp_path):
 
     second = acquire_instance_lock(tmp_path)
     second.close()
+
+
+def test_supervisor_notifies_on_health_degradation_and_recovery():
+    import subprocess
+
+    outcomes = iter([("storage_low",), ()])
+    alerts = []
+
+    class MonitoredProcess:
+        def __init__(self):
+            self.waits = 0
+
+        def wait(self, timeout=None):
+            self.waits += 1
+            if self.waits == 1:
+                raise subprocess.TimeoutExpired("worker", timeout)
+            if self.waits == 2:
+                raise subprocess.TimeoutExpired("worker", timeout)
+            return 0
+
+    result = supervise(
+        ["python", "-m", "telegram_bridge.worker"],
+        {"TELEGRAM_BOT_TOKEN": TOKEN, "TELEGRAM_OWNER_CHAT_ID": "12345"},
+        process_factory=lambda *args, **kwargs: MonitoredProcess(),
+        sleeper=lambda _: None,
+        notifier=lambda env, message: alerts.append(message),
+        healthcheck=lambda: next(outcomes),
+        health_interval_seconds=5,
+    )
+
+    assert result == 0
+    assert len(alerts) == 2
+    assert "storage_low" in alerts[0]
+    assert "استعادة الخدمة" in alerts[1]
+
+
+def test_supervisor_rejects_unsafe_health_interval():
+    with pytest.raises(ValueError, match="health_interval_seconds"):
+        supervise(
+            ["python", "-m", "telegram_bridge.worker"],
+            {"TELEGRAM_BOT_TOKEN": TOKEN, "TELEGRAM_OWNER_CHAT_ID": "12345"},
+            process_factory=lambda *args, **kwargs: None,
+            health_interval_seconds=0,
+        )
