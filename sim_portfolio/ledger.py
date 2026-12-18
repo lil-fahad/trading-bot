@@ -130,7 +130,7 @@ def config_from_dict(payload: dict) -> SimConfig:
         exchange=str(payload.get("exchange", EXCHANGE)),
         timezone=str(payload.get("timezone", TIMEZONE)),
         currency=str(payload.get("currency", CURRENCY)),
-        allow_short=payload.get("allow_short", True),
+        allow_short=payload.get("allow_short", False),
     )
 
 
