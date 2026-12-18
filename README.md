@@ -12,7 +12,7 @@ Messages that are not slash commands are answered only in `TELEGRAM_OWNER_CHAT_I
 
 Gemini is called with OpenAI-compatible Chat Completions (`POST /v1/chat/completions`) and tool calling. The default model is `gemini-flash-lite-latest`. Set `AI_MODEL=gemini-3.5-flash-lite` when you want that pinned release instead of the floating alias. If no key is set, or the model does not answer within 30 seconds, the bot says so in Arabic and points at the slash commands, which still work.
 
-The key is `AI_API_KEY` from [Google AI Studio](https://aistudio.google.com/apikey). `GEMINI_API_KEY` is read only when `AI_API_KEY` is empty. The process never has a key built in. Replies use the figures tools return. A paper trade the model proposes stays pending until the owner sends `نعم` or `yes`, or taps the confirmation button.
+The key is `AI_API_KEY` from [Google AI Studio](https://aistudio.google.com/apikey). `GEMINI_API_KEY` is read only when `AI_API_KEY` is empty. The provider may offer free-tier quota, but availability and limits depend on its current model and account terms; a key does not guarantee unlimited free use. Check the current quota and billing settings before enabling it. For the temporary GitHub Actions session, add the key as the `AI_API_KEY` repository secret (or `GEMINI_API_KEY` as its alias). Without a key, slash commands still work and AI chat stays disabled. The process never has a key built in. Replies use the figures tools return. A paper trade the model proposes stays pending until the owner sends `نعم` or `yes`, or taps the confirmation button.
 
 ## Environment
 
