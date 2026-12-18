@@ -106,7 +106,7 @@ Module title: **Forecast Signal Alerts** (`forecast_alerts`, `MODULE_TITLE`).
 
 The package watches US tickers such as AAPL, MSFT, and NVDA. Prices are in USD. It asks a `Forecaster` for a horizon price median and quantile band, and can send a buy or sell **candidate** to Telegram. `ALERTS_ENABLED` defaults to `false`. With the flag off, the process exits and sends nothing.
 
-The loop sends only while the NYSE regular session is open: weekdays 09:30–16:00 in `America/New_York`. `ALERTS_NYSE_HOURS_ONLY` defaults to `true`. Weekends and the clock outside that window produce no message. The package does not load an exchange holiday calendar.
+The loop sends only while the NYSE regular session is open, using the exchange schedule in `America/New_York`. `ALERTS_NYSE_HOURS_ONLY` defaults to `true`. Full-day exchange holidays, daylight-saving changes, and early closes are respected. The runtime image installs `requirements-sim.txt` so the official NYSE calendar is available; if the calendar cannot be loaded, the alert window check fails closed.
 
 Messages are Arabic. Each one includes the symbol, horizon, expected move, price band, and these lines:
 
