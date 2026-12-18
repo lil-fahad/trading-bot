@@ -120,7 +120,8 @@ class SimulateTests(unittest.TestCase):
         self.assertEqual(lot.exit_date, series[2].date)
         self.assertGreater(lot.entry_date, series[0].date)
         self.assertEqual(lot.pnl, Decimal("1000.00"))
-        self.assertFalse(result.scores[0].hit)
+        self.assertTrue(result.scores[0].hit)
+        self.assertEqual(result.scores[0].actual_return, Decimal("0.1"))
         self.assertEqual(result.scores[0].status, "closed")
 
     def test_fees_and_slippage_are_adverse(self):
