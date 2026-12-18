@@ -373,3 +373,17 @@ python -m nvidia_portfolio \
 The CSV must contain `date`, `close`, and `symbol` columns and must use the project's validated NYSE session dates and split-adjusted, dividend-unadjusted closes. Supply enough complete rows for every ticker. No sample or synthetic prices are substituted when data is missing.
 
 This feature is a portfolio-allocation research tool, not a price predictor. It does not claim alpha; assess the returned allocation with the supplied benchmark/backtest output and independent out-of-sample testing before relying on it.
+
+
+## HGraph forecast candidate pipeline (optional)
+
+The `hgraph_signals` package provides an optional HGraph 0.8 graph for turning forecast return and confidence streams into **BUY/SELL candidates**. It is a research/validation component, not a broker or order-execution path.
+
+Install its isolated extra with:
+
+```bash
+pip install -r requirements-hgraph.txt
+python -m pytest tests/test_hgraph_signals.py
+```
+
+The graph emits a candidate only when the absolute expected return meets `min_abs_return` and confidence meets `min_confidence`. Invalid/non-finite values, out-of-range confidence, missing ticks, and sub-threshold forecasts fail closed. Short candidates can be disabled with `allow_short=False`. Thresholds are fixed at graph-wiring time. The optional dependency is installed in CI for behavioral tests but is deliberately excluded from the production Telegram Docker image; no existing bot process, Telegram command, paper ledger, or live execution setting is changed.
