@@ -10,9 +10,11 @@ sessions after entry and exits at that close.
 later. This uses the same close that formed the signal, so it is optimistic
 and exists only for comparison.
 
-Signal hit rate uses a different window from the trade. A hit compares the
-close on ``as_of`` with the close ``horizon`` sessions after ``as_of``, before
-fees and slippage. Trade P/L uses the fill prices and costs.
+Signal direction accuracy uses the same entry and exit closes as the trade:
+for ``next_close``, entry is the next session close and exit is ``horizon``
+sessions after entry; for ``signal_close``, entry is the ``as_of`` close and
+exit is ``horizon`` sessions later. Direction accuracy is before costs; trade
+P/L uses adverse fill prices, fees, slippage, and applicable dividends.
 
 Dates are NYSE session dates in America/New_York. No function in this module
 reads the network or submits an order.
@@ -68,6 +70,7 @@ class SimConfig:
     exchange: str = EXCHANGE
     timezone: str = TIMEZONE
     currency: str = CURRENCY
+    allow_short: bool = False
 
     def __post_init__(self) -> None:
         starting = _positive_money(self.starting_cash, "starting_cash")
@@ -86,6 +89,8 @@ class SimConfig:
             raise SimPortfolioError("fraction cannot exceed max_gross_fraction.")
         if self.sizing == SIZING_FIXED and fixed is None:
             raise SimPortfolioError("fixed_notional sizing needs fixed_notional.")
+        if not isinstance(self.allow_short, bool):
+            raise SimPortfolioError("allow_short must be a boolean.")
         if isinstance(self.trading_days, bool) or not isinstance(self.trading_days, int) or not 1 <= self.trading_days <= 366:
             raise SimPortfolioError("trading_days must be an integer from 1 to 366.")
         exchange = str(self.exchange).strip().upper()
@@ -205,6 +210,7 @@ class _OpenLot:
     entry_fill: Decimal
     entry_fee: Decimal
     exit_index: int | None
+    dividend_cash: Decimal = Decimal("0")
 
 
 def slipped_price(close: Decimal, side: str, *, entry: bool, slippage_bps: Decimal) -> Decimal:
@@ -287,12 +293,13 @@ def simulate(config: SimConfig, bars: list[PriceBar], signals: list[ForecastSign
             scores[signal.signal_id] = SignalScore(signal.signal_id, "recorded", None, None, None)
             continue
         origin = lookup[signal.as_of]
-        target = origin + signal.horizon
+        entry_index = origin + 1 if config.fill_rule == FILL_NEXT_CLOSE else origin
+        exit_index = entry_index + signal.horizon
         hit: bool | None = None
         actual: Decimal | None = None
-        if target < len(series):
-            start_close = series[origin].close
-            end_close = series[target].close
+        if entry_index < len(series) and exit_index < len(series):
+            start_close = series[entry_index].close
+            end_close = series[exit_index].close
             actual = (end_close / start_close) - Decimal("1")
             if signal.direction == "long":
                 hit = actual > 0
@@ -301,8 +308,6 @@ def simulate(config: SimConfig, bars: list[PriceBar], signals: list[ForecastSign
         if signal.direction == "flat":
             scores[signal.signal_id] = SignalScore(signal.signal_id, "flat", None, actual, None)
             continue
-        entry_index = origin + 1 if config.fill_rule == FILL_NEXT_CLOSE else origin
-        exit_index = entry_index + signal.horizon
         plans.append(
             _Plan(
                 signal=signal,
@@ -336,6 +341,34 @@ def simulate(config: SimConfig, bars: list[PriceBar], signals: list[ForecastSign
     fee_rate = config.fee_bps / BPS
 
     for day in dates:
+        # Apply ex-date dividends to positions held before today's close. The
+        # split-adjusted close remains the execution and marking price.
+        for symbol in symbols:
+            action_bar = next((bar for bar in grouped[symbol] if bar.date == day), None)
+            if action_bar is None:
+                continue
+            # The simulator contract uses split-adjusted closes. Yahoo Finance
+            # already restates historical Close and per-share dividends for splits;
+            # applying this metadata ratio to quantity again would double-count it.
+            if action_bar.dividend:
+                for lot in open_lots:
+                    if lot.symbol == symbol:
+                        cash_delta = lot.qty * action_bar.dividend
+                        if lot.side == "short":
+                            cash_delta = -cash_delta
+                        cash = money(cash + cash_delta)
+                        lot.dividend_cash += cash_delta
+                if day != dates[0] and symbol in benchmark_shares:
+                    dividend_cash = money(benchmark_shares[symbol] * action_bar.dividend)
+                    reinvest_fill = slipped_price(
+                        action_bar.close, "long", entry=True, slippage_bps=config.slippage_bps
+                    )
+                    reinvest_qty = shares_down(dividend_cash / (reinvest_fill * (Decimal("1") + fee_rate)))
+                    reinvest_notional = money(reinvest_qty * reinvest_fill)
+                    reinvest_fee = money(reinvest_notional * fee_rate)
+                    benchmark_shares[symbol] += reinvest_qty
+                    benchmark_cash = money(benchmark_cash + dividend_cash - reinvest_notional - reinvest_fee)
+
         still_open: list[_OpenLot] = []
         for lot in open_lots:
             exit_day = None if lot.exit_index is None else grouped[lot.symbol][lot.exit_index].date
@@ -348,10 +381,10 @@ def simulate(config: SimConfig, bars: list[PriceBar], signals: list[ForecastSign
             exit_fee = money(proceeds * fee_rate)
             if lot.side == "long":
                 cash = money(cash + proceeds - exit_fee)
-                pnl = money(proceeds - money(lot.qty * lot.entry_fill) - lot.entry_fee - exit_fee)
+                pnl = money(proceeds - money(lot.qty * lot.entry_fill) - lot.entry_fee - exit_fee + lot.dividend_cash)
             else:
                 cash = money(cash - proceeds - exit_fee)
-                pnl = money(money(lot.qty * lot.entry_fill) - proceeds - lot.entry_fee - exit_fee)
+                pnl = money(money(lot.qty * lot.entry_fill) - proceeds - lot.entry_fee - exit_fee + lot.dividend_cash)
             closed.append(
                 LotResult(
                     signal_id=lot.signal_id,
@@ -422,6 +455,8 @@ def simulate(config: SimConfig, bars: list[PriceBar], signals: list[ForecastSign
 
 def _try_open(config, plan, grouped, cash, open_lots, day, fee_rate, ffill):
     signal = plan.signal
+    if signal.direction == "short" and not config.allow_short:
+        return None
     close = grouped[signal.symbol][plan.entry_index].close
     fill = slipped_price(close, signal.direction, entry=True, slippage_bps=config.slippage_bps)
     equity, gross = _mark(cash, open_lots, ffill, day)
@@ -494,7 +529,16 @@ def _benchmark_holdings(config: SimConfig, symbols: list[str], grouped, ffill, s
     available = [symbol for symbol in symbols if ffill[symbol](start) is not None and start in {bar.date for bar in grouped[symbol]}]
     if not available:
         return {}, config.starting_cash
-    budget = config.starting_cash / Decimal(len(available))
+    symbol_count = Decimal(len(available))
+    if config.sizing == SIZING_FRACTION:
+        per_symbol_fraction = config.fraction
+    else:
+        per_symbol_fraction = config.fixed_notional / config.starting_cash
+    # The simulator sizes each symbol independently, subject to the portfolio
+    # gross-exposure cap. Match that aggregate initial exposure in buy-and-hold.
+    allocation_fraction = min(per_symbol_fraction * symbol_count, config.max_gross_fraction)
+    allocated_capital = money(config.starting_cash * allocation_fraction)
+    budget = allocated_capital / symbol_count
     fee_rate = config.fee_bps / BPS
     holdings: dict[str, Decimal] = {}
     cash_left = config.starting_cash

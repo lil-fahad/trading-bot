@@ -30,7 +30,7 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install runtime dependencies and pytest
+      - name: Install runtime dependencies, optional API test extra, and pytest
         run: |
           python -m pip install --upgrade pip
           python - <<'PY'
@@ -46,7 +46,7 @@ jobs:
           with tarfile.open(archive, "r:gz") as handle:
               handle.extractall(dest, filter="data")
           PY
-          python -m pip install -r /tmp/ci-src/requirements.lock -r requirements-sim.txt pytest
+          python -m pip install -r /tmp/ci-src/requirements.lock -r requirements-sim.txt -r requirements-quant-api.txt pytest
 
       - name: Run tests
         run: python -m pytest tests
@@ -175,9 +175,7 @@ jobs:
           if [ -z "$ai_key" ]; then
             ai_key=$SECRET_GEMINI_API_KEY
           fi
-          if [ -n "$ai_key" ]; then
-            write_line AI_API_KEY "$ai_key"
-          fi
+          if [ -n "$ai_key" ]; then write_line AI_API_KEY "$ai_key"; fi
           if [ -n "$AI_BASE_URL" ]; then write_line AI_BASE_URL "$AI_BASE_URL"; fi
           if [ -n "$AI_MODEL" ]; then write_line AI_MODEL "$AI_MODEL"; fi
           if [ -n "$SAHM_API_URL" ]; then write_line SAHM_API_URL "$SAHM_API_URL"; fi

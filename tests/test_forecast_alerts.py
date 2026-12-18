@@ -417,6 +417,46 @@ def test_chronos_adapter_uses_importable_module(monkeypatch):
     assert produced.quantiles[0.1] == pytest.approx(101.0)
 
 
+def test_chronos_bolt_pipeline_uses_keyword_context(monkeypatch):
+    import forecast_alerts.chronos as chronos_module
+
+    class Row:
+        def tolist(self):
+            return [101.0, 102.0, 103.0]
+
+    class Tensor:
+        ndim = 3
+
+        def detach(self):
+            return self
+
+        def float(self):
+            return self
+
+        def cpu(self):
+            return self
+
+        def __getitem__(self, key):
+            assert key == (0, -1)
+            return Row()
+
+    fake_torch = types.ModuleType("torch")
+    fake_torch.float32 = "float32"
+    fake_torch.tensor = lambda values, dtype: ("tensor", list(values), dtype)
+    monkeypatch.setitem(sys.modules, "torch", fake_torch)
+
+    class Pipeline:
+        def predict_quantiles(self, *, context, prediction_length, quantile_levels):
+            assert context == ("tensor", [100.0, 101.0], "float32")
+            assert prediction_length == 2
+            assert quantile_levels == [0.1, 0.5, 0.9]
+            return Tensor()
+
+    result = chronos_module._forecast_with_pipeline(Pipeline(), [100.0, 101.0], 2)
+    assert result.median == 102.0
+    assert result.quantiles == {0.1: 101.0, 0.5: 102.0, 0.9: 103.0}
+
+
 def test_arabic_message_has_required_fields():
     signal = SignalEngine().evaluate(
         "AAPL", [100.0, 100.0], _forecast(102.0, 101.0, 104.0, 0.2), horizon=5,

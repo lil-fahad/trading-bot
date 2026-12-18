@@ -144,7 +144,7 @@ def _forecast_with_pipeline(pipeline: object, prices: Sequence[float], horizon: 
     context = torch.tensor([float(price) for price in prices], dtype=torch.float32)
     levels = [0.1, 0.5, 0.9]
     try:
-        predicted = pipeline.predict_quantiles(context, prediction_length=int(horizon), quantile_levels=levels)  # type: ignore[attr-defined]
+        predicted = pipeline.predict_quantiles(context=context, prediction_length=int(horizon), quantile_levels=levels)  # type: ignore[attr-defined]
     except Exception:
         raise ForecasterError("Chronos-Bolt forecast is unavailable.") from None
     quantiles = predicted[0] if isinstance(predicted, tuple) else predicted

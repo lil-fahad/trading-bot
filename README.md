@@ -1,10 +1,10 @@
 # Fahad Telegram Options AI v6
 
-US-equity paper bot for one Telegram owner. Prices are USD. Sessions follow the NYSE calendar in America/New_York (09:30–16:00, or 13:00 on an early-close day). Example tickers are AAPL, MSFT, NVDA, SPY, and SPX. A forecast horizon counts NYSE sessions.
+US-equity paper bot for one Telegram owner. Prices are USD. Sessions follow the NYSE calendar in America/New_York (09:30–16:00, or 13:00 on an early-close day). Example tickers are AAPL, MSFT, NVDA, SPY, and SPX. A trade horizon counts NYSE holding sessions after entry; with `next_close`, the model forecasts one extra session to account for the delayed entry.
 
 It can still answer slash commands, and the owner can also write ordinary Arabic or English. Free text goes to Google Gemini. The model can read quotes, forecasts, scans, the paper book, and P&L. It cannot place a real order or move money. Live brokerage orders are disabled. A paper contract is recorded only after the owner confirms it.
 
-This repository does not contain a Telegram token, a Gemini key, a chat id, or a database. The application source is the checksummed `source.part.00`–`source.part.10` archive. The Dockerfile verifies those checksums and unpacks them.
+This repository does not contain a Telegram token, a Gemini key, a chat id, or a database. The application source is the checksummed `source.part.00`–`source.part.14` archive. The Dockerfile verifies those checksums and unpacks them.
 
 ## Chat
 
@@ -183,7 +183,7 @@ python -m sim_portfolio replay \
 python -m unittest discover -s tests -v
 ```
 
-The files in `examples/us_nyse/` are synthetic fixtures, not a market-data download. Price CSV columns: `date`, `close`, and optional `symbol`. `date` is an NYSE session date. Signal CSV columns: `symbol`, `as_of`, `horizon`, `direction` (`long`, `short`, or `flat`), and optional `source`. The Arabic Telegram text is available from `read_only_summary_command` only when `enabled=True` and the sender is the owner; the default is off, and the handler ignores every other command.
+The files in `examples/us_nyse/` are synthetic fixtures, not a market-data download. Price CSV columns: `date`, `close`, and optional `symbol`, `dividend`, and `split_ratio`. `close` must be split-adjusted but not dividend-adjusted; `dividend` is the cash distribution per split-adjusted share on the ex-date; `split_ratio` is recorded as corporate-action provenance and is not applied to quantities again. `date` is an NYSE session date. Signal CSV columns: `symbol`, `as_of`, `horizon`, `direction` (`long`, `short`, or `flat`), and optional `source`. The Arabic Telegram text is available from `read_only_summary_command` only when `enabled=True` and the sender is the owner; the default is off, and the handler ignores every other command.
 
 ## Checks
 
@@ -225,4 +225,88 @@ PRETRAINED_FORECAST_MODEL=chronos-bolt-tiny
 PRETRAINED_FORECAST_CACHE_DIR=/data/models/pretrained
 ```
 
+## Costed walk-forward paper backtest
+
+The pretrained adapter implements the portfolio Forecaster interface. The portfolio calls it once per historical price prefix, so each prediction sees only data available through that session. The simulator then applies next-session fills, configured fees and slippage, and compares the resulting equity curve with buy-and-hold.
+
+The benchmark uses the same initial per-symbol allocation and gross-exposure cap as the simulated strategy; unallocated cash remains in cash rather than silently comparing a 10%-sized strategy with a fully invested benchmark. This is a matched-initial-exposure buy-and-hold reference, not a risk-adjusted alpha claim. The model is opt-in and uses cached weights only by default. Install the model dependencies and cache the selected checkpoint before running:
+
+```python
+from decimal import Decimal
+from pathlib import Path
+
+from sim_portfolio import (
+    PretrainedForecastForecaster,
+    SimConfig,
+    SimulatedPortfolio,
+    load_prices_csv,
+)
+
+prices = load_prices_csv(Path("data/AAPL.csv"), symbol="AAPL")
+forecaster = PretrainedForecastForecaster(
+    model="chronos-bolt-tiny",
+    horizon=5,
+    threshold=Decimal("0.002"),
+    min_confidence=Decimal("0.35"),
+    enabled=True,          # explicit paper-forecast opt-in
+    allow_download=False,  # use cached weights only
+)
+
+summary = SimulatedPortfolio.replay(
+    Path("data/paper.sqlite3"),
+    "chronos-aapl-5d",
+    prices,
+    forecaster,
+    config=SimConfig(
+        starting_cash=Decimal("10000"),
+        fill_rule="next_close",
+        fee_bps=Decimal("1"),
+        slippage_bps=Decimal("5"),
+        fraction=Decimal("0.10"),
+    ),
+    replace=True,
+)
+
+for key in ("total_return", "benchmark_return", "excess_return",
+            "max_drawdown", "sharpe", "win_rate", "closed_trades"):
+    print(f"{key}: {summary[key]}")
+```
+
+The first seven sessions are context-building only; the forecast model requires at least eight observed closes. This is an offline paper simulation: no broker connection, live order, or deployment is involved.
+
 Not financial advice. Forecasts and signals do not place trades, move money, or submit orders. Paper contracts in this bot still require the existing owner confirmation.
+
+
+## Isolated Quant stack
+
+The optional `quant_stack` package is a separate application layer. It defines market-history/provenance contracts, forecasting and paper-simulation ports, strict feature flags, and secret-safe telemetry. It is not imported by the Telegram worker and does not create a broker connection.
+
+All capabilities are disabled by default:
+
+- `QUANT_STACK_ENABLED=false`
+- `QUANT_API_ENABLED=false`
+- `QUANT_PAPER_ENABLED=false`
+- `QUANT_LIVE_EXECUTION_ENABLED=false` — live execution is unsupported and a true value is rejected.
+
+The optional FastAPI adapter is created only by calling `quant_stack.api.create_app` after installing `requirements-quant-api.txt`. It uses FastAPI lifespan for resource registration/cleanup and runs synchronous Quant work through `asyncio.to_thread`; it is not part of the Telegram long-polling process.
+
+The real-market paper-backtest workflow uses the separately pinned `requirements-market-data.txt` extra and Yahoo Finance `Close` values (`auto_adjust=False`). Yahoo's `Close` history is already split-adjusted but not dividend-adjusted: dividends are retrieved separately and credited to held positions, while split ratios are retained as provenance only and are not applied to share quantities a second time. The backtest does not use dividend-adjusted `Adj Close` for fills. Short entries are disabled until reliable borrow-fee data can be included. Stooq remains available for explicit downloads but is not accepted by this corporate-action-aware backtest because it does not provide a complete corporate-action feed. Yahoo Finance data is intended for personal/research use and remains subject to the provider's terms. Missing NYSE sessions, malformed prices, and incomplete samples fail closed. No real orders or deployment are performed by these workflows.
+
+
+
+### Running the optional Quant API
+
+The API is a separate process; it is not part of the Telegram worker. Install the optional extras and cache the model weights before enabling it:
+
+```bash
+python -m pip install -r requirements-sim.txt -r requirements-market-data.txt -r requirements-pretrained.txt -r requirements-quant-api.txt
+python -m pretrained_forecast download --model chronos-bolt-tiny --cache-dir models/pretrained --device cpu
+export QUANT_STACK_ENABLED=true
+export QUANT_API_ENABLED=true
+export PRETRAINED_FORECAST_ENABLED=true
+# Only set this for paper replay; research mode does not need it.
+export QUANT_PAPER_ENABLED=false
+uvicorn quant_stack.asgi:app_factory --factory
+```
+
+Paper replay is enabled separately with `QUANT_PAPER_ENABLED=true`. The API never starts a nested event loop, never downloads model weights at startup, and never supports live execution. Keep all flags false in the deployed Telegram worker.

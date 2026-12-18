@@ -64,8 +64,10 @@ def _date(value: object) -> date:
 class ForecastSignal:
     """One directional forecast known at the close of ``as_of``.
 
-    ``horizon`` is a count of later NYSE sessions in the supplied price series,
-    not calendar days. ``as_of`` is the session date in America/New_York.
+    ``horizon`` is the number of NYSE sessions held after the configured entry
+    close, not calendar days. With ``next_close`` this means entry on the next
+    session and exit ``horizon`` sessions after that entry. ``as_of`` is the
+    signal's session date in America/New_York.
     ``direction`` is ``long``, ``short``, or ``flat``. ``flat`` is recorded
     and is not a trade.
     """

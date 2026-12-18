@@ -18,7 +18,6 @@ def total_return(starting_cash: Decimal, ending_equity: Decimal) -> Decimal:
 
 def max_drawdown(equities: list[Decimal]) -> Decimal:
     """Largest peak-to-trough decline as a positive fraction of the peak."""
-
     if not equities:
         return Decimal("0")
     peak = equities[0]
@@ -34,14 +33,7 @@ def max_drawdown(equities: list[Decimal]) -> Decimal:
 
 
 def sharpe_ratio(equities: list[Decimal], trading_days: int = 252) -> float | None:
-    """Annualized Sharpe of session simple returns. Risk-free rate is zero.
-
-    ``trading_days`` defaults to 252, the NYSE year used for annualization.
-
-    Uses the sample standard deviation. Undefined when fewer than two returns
-    exist, equity is non-positive, or volatility is zero.
-    """
-
+    """Annualized Sharpe of session simple returns. Risk-free rate is zero."""
     if trading_days <= 0:
         raise SimPortfolioError("trading_days must be positive.")
     if len(equities) < 3:
@@ -57,28 +49,41 @@ def sharpe_ratio(equities: list[Decimal], trading_days: int = 252) -> float | No
     if deviation == 0 or not math.isfinite(deviation):
         return None
     value = statistics.fmean(returns) / deviation * math.sqrt(trading_days)
-    if not math.isfinite(value):
-        return None
-    return value
+    return value if math.isfinite(value) else None
 
 
 def win_rate(pnls: list[Decimal]) -> Decimal | None:
     """Share of closed trades with strictly positive net P/L. Costs are included."""
-
     if not pnls:
         return None
     wins = sum(1 for pnl in pnls if pnl > 0)
     return Decimal(wins) / Decimal(len(pnls))
 
 
-def hit_rate_by_horizon(scored: list[tuple[int, bool | None]]) -> dict[int, dict[str, object]]:
-    """Directional hit rate of scored long/short signals, grouped by horizon.
+def profit_factor(pnls: list[Decimal]) -> Decimal | None:
+    """Gross winning P/L divided by absolute gross losing P/L.
 
-    ``None`` hits are pending and stay out of the rate. Flat signals are not
-    passed in. A hit is a long whose forecast-window close rose, or a short
-    whose forecast-window close fell. A zero return is not a hit.
+    Returns None when there are no closed trades or no losing trades; an
+    all-losing sample returns zero. P/L values must already include costs.
     """
+    if not pnls:
+        return None
+    gross_profit = sum((pnl for pnl in pnls if pnl > 0), Decimal("0"))
+    gross_loss = -sum((pnl for pnl in pnls if pnl < 0), Decimal("0"))
+    if gross_loss == 0:
+        return None
+    return gross_profit / gross_loss
 
+
+def expectancy(pnls: list[Decimal]) -> Decimal | None:
+    """Average net P/L per closed trade, in the portfolio currency."""
+    if not pnls:
+        return None
+    return sum(pnls, Decimal("0")) / Decimal(len(pnls))
+
+
+def hit_rate_by_horizon(scored: list[tuple[int, bool | None]]) -> dict[int, dict[str, object]]:
+    """Directional hit rate grouped by horizon; pending signals stay out of the rate."""
     buckets: dict[int, list[bool | None]] = defaultdict(list)
     for horizon, hit in scored:
         buckets[horizon].append(hit)
@@ -87,10 +92,5 @@ def hit_rate_by_horizon(scored: list[tuple[int, bool | None]]) -> dict[int, dict
         known = [hit for hit in hits if hit is not None]
         hit_count = sum(1 for hit in known if hit)
         rate = None if not known else Decimal(hit_count) / Decimal(len(known))
-        report[horizon] = {
-            "scored": len(known),
-            "hits": hit_count,
-            "pending": len(hits) - len(known),
-            "hit_rate": rate,
-        }
+        report[horizon] = {"scored": len(known), "hits": hit_count, "pending": len(hits) - len(known), "hit_rate": rate}
     return report

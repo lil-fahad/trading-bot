@@ -45,6 +45,8 @@ CREATE TABLE IF NOT EXISTS prices (
     symbol TEXT NOT NULL,
     session_date TEXT NOT NULL,
     close TEXT NOT NULL,
+    dividend TEXT NOT NULL DEFAULT '0',
+    split_ratio TEXT NOT NULL DEFAULT '1',
     PRIMARY KEY (symbol, session_date)
 );
 CREATE TABLE IF NOT EXISTS signals (
@@ -109,6 +111,7 @@ def config_to_dict(config: SimConfig) -> dict:
         "exchange": config.exchange,
         "timezone": config.timezone,
         "currency": config.currency,
+        "allow_short": config.allow_short,
     }
 
 
@@ -127,6 +130,7 @@ def config_from_dict(payload: dict) -> SimConfig:
         exchange=str(payload.get("exchange", EXCHANGE)),
         timezone=str(payload.get("timezone", TIMEZONE)),
         currency=str(payload.get("currency", CURRENCY)),
+        allow_short=payload.get("allow_short", False),
     )
 
 
@@ -154,6 +158,11 @@ class SimulatedPortfolio:
         connection = self._connect()
         try:
             connection.executescript(_SCHEMA)
+            price_columns = {row["name"] for row in connection.execute("PRAGMA table_info(prices)")}
+            if "dividend" not in price_columns:
+                connection.execute("ALTER TABLE prices ADD COLUMN dividend TEXT NOT NULL DEFAULT '0'")
+            if "split_ratio" not in price_columns:
+                connection.execute("ALTER TABLE prices ADD COLUMN split_ratio TEXT NOT NULL DEFAULT '1'")
             connection.commit()
         finally:
             connection.close()
@@ -232,18 +241,27 @@ class SimulatedPortfolio:
                 if not isinstance(bar, PriceBar):
                     raise SimPortfolioError("Prices must be PriceBar values.")
                 current = connection.execute(
-                    "SELECT close FROM prices WHERE symbol = ? AND session_date = ?",
+                    "SELECT close, dividend, split_ratio FROM prices WHERE symbol = ? AND session_date = ?",
                     (bar.symbol, bar.date.isoformat()),
                 ).fetchone()
                 if current is None:
                     connection.execute(
-                        "INSERT INTO prices (symbol, session_date, close) VALUES (?, ?, ?)",
-                        (bar.symbol, bar.date.isoformat(), format(bar.close, "f")),
+                        """INSERT INTO prices (symbol, session_date, close, dividend, split_ratio)
+                           VALUES (?, ?, ?, ?, ?)""",
+                        (
+                            bar.symbol, bar.date.isoformat(), format(bar.close, "f"),
+                            format(bar.dividend, "f"), format(bar.split_ratio, "f"),
+                        ),
                     )
                     inserted += 1
-                elif Decimal(current["close"]) != bar.close:
+                elif (
+                    Decimal(current["close"]) != bar.close
+                    or Decimal(current["dividend"]) != bar.dividend
+                    or Decimal(current["split_ratio"]) != bar.split_ratio
+                ):
                     raise SimPortfolioError(
-                        f"Price for {bar.symbol} on {bar.date.isoformat()} is already stored with a different close."
+                        f"Price or corporate action for {bar.symbol} on {bar.date.isoformat()} "
+                        "is already stored with different values."
                     )
         return inserted
 
@@ -311,10 +329,17 @@ class SimulatedPortfolio:
             if symbols:
                 placeholders = ",".join("?" for _ in symbols)
                 price_rows = connection.execute(
-                    f"SELECT symbol, session_date, close FROM prices WHERE symbol IN ({placeholders}) ORDER BY symbol, session_date",
+                    f"SELECT symbol, session_date, close, dividend, split_ratio "
+                    f"FROM prices WHERE symbol IN ({placeholders}) ORDER BY symbol, session_date",
                     symbols,
                 ).fetchall()
-                bars = [PriceBar(date=row["session_date"], close=row["close"], symbol=row["symbol"]) for row in price_rows]
+                bars = [
+                    PriceBar(
+                        date=row["session_date"], close=row["close"], symbol=row["symbol"],
+                        dividend=row["dividend"], split_ratio=row["split_ratio"],
+                    )
+                    for row in price_rows
+                ]
             forecasts = [_signal_from_row(row) for row in signal_rows]
             result = simulate(config, bars, forecasts)
             self._replace_outputs(connection, portfolio_id, result)

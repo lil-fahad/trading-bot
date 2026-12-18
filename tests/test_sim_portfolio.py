@@ -38,6 +38,7 @@ from sim_portfolio.market import (  # noqa: E402
     nyse_sessions,
 )
 from sim_portfolio.metrics import max_drawdown, sharpe_ratio, win_rate  # noqa: E402
+from sim_portfolio.ledger import config_from_dict, config_to_dict  # noqa: E402
 from sim_portfolio.__main__ import main  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -80,6 +81,27 @@ class MetricsTests(unittest.TestCase):
 
 
 class SimulateTests(unittest.TestCase):
+    def test_benchmark_matches_fractional_initial_exposure(self):
+        series = bars("AAPL", ["100", "130"])
+        config = zero_cost(fraction=Decimal("0.10"))
+        result = simulate(
+            config,
+            series,
+            [signal("AAPL", series[0].date, 1, "long", signal_id="matched-benchmark")],
+        )
+        self.assertEqual(result.marks[-1].benchmark_equity, Decimal("10300.00"))
+        self.assertEqual(result.marks[-1].equity, Decimal("10300.00"))
+
+    def test_short_positions_fail_closed_by_default(self):
+        series = bars("AAPL", ["100", "90"])
+        result = simulate(
+            zero_cost(),
+            series,
+            [signal("AAPL", series[0].date, 1, "short", signal_id="short-default")],
+        )
+        self.assertEqual(result.lots, ())
+        self.assertEqual(result.scores[0].status, "rejected")
+        self.assertEqual(result.cash, Decimal("10000.00"))
     def test_signal_close_matches_buy_and_hold_and_drawdown(self):
         series = bars("AAPL", ["100", "150", "120", "130"])
         result = simulate(
@@ -98,7 +120,7 @@ class SimulateTests(unittest.TestCase):
         self.assertTrue(result.scores[0].hit)
         self.assertEqual(result.cash, Decimal("10000.00") + result.lots[0].pnl)
 
-    def test_next_close_hit_rate_differs_from_trade_win(self):
+    def test_next_close_hit_rate_matches_executable_trade_window(self):
         series = bars("AAPL", ["100", "100", "110"])
         result = simulate(
             zero_cost(fill_rule="next_close"),
@@ -110,7 +132,8 @@ class SimulateTests(unittest.TestCase):
         self.assertEqual(lot.exit_date, series[2].date)
         self.assertGreater(lot.entry_date, series[0].date)
         self.assertEqual(lot.pnl, Decimal("1000.00"))
-        self.assertFalse(result.scores[0].hit)
+        self.assertTrue(result.scores[0].hit)
+        self.assertEqual(result.scores[0].actual_return, Decimal("0.1"))
         self.assertEqual(result.scores[0].status, "closed")
 
     def test_fees_and_slippage_are_adverse(self):
@@ -152,7 +175,7 @@ class SimulateTests(unittest.TestCase):
     def test_short_profit_and_capacity_rejection(self):
         series = bars("AAPL", ["100", "90"])
         short = simulate(
-            zero_cost(fraction=Decimal("0.5")),
+            zero_cost(fraction=Decimal("0.5"), allow_short=True),
             series,
             [signal("AAPL", series[0].date, 1, "short", signal_id="short")],
         )
@@ -285,6 +308,12 @@ class LedgerTests(unittest.TestCase):
         self.assertEqual(trades[0]["pnl"], "3000.00")
         self.assertEqual(trades[0]["status"], "closed")
 
+    def test_legacy_config_defaults_short_selling_to_disabled(self):
+        payload = config_to_dict(zero_cost())
+        payload.pop("allow_short")
+        restored = config_from_dict(payload)
+        self.assertFalse(restored.allow_short)
+
     def test_live_tracking_scores_only_after_prices_arrive(self):
         series = bars("AAPL", ["100", "100", "120"])
         config = zero_cost(fill_rule="next_close")
@@ -302,13 +331,15 @@ class LedgerTests(unittest.TestCase):
         opened = book.advance("live")
         self.assertEqual(opened["open_trades"], 1)
         self.assertEqual(opened["pending_signals"], 0)
-        self.assertEqual(opened["signal_hit_rate_by_horizon"]["1"]["hit_rate"], "0.00000000")
+        self.assertIsNone(opened["signal_hit_rate_by_horizon"]["1"]["hit_rate"])
         self.assertEqual(opened["closed_trades"], 0)
 
         book.ingest_prices(series[2:])
         closed = book.advance("live")
         self.assertEqual(closed["closed_trades"], 1)
         self.assertEqual(closed["open_trades"], 0)
+        self.assertEqual(closed["pending_signals"], 0)
+        self.assertEqual(closed["signal_hit_rate_by_horizon"]["1"]["hit_rate"], "1.00000000")
         self.assertEqual(Decimal(closed["equity"]), Decimal("12000.00"))
         self.assertEqual(book.record_signals("live", [forecast]), 0)
         repeated = book.advance("live")
@@ -402,12 +433,12 @@ class LedgerTests(unittest.TestCase):
         self.assertEqual(summary["exchange"], EXCHANGE)
         self.assertEqual(summary["timezone"], TIMEZONE)
         self.assertEqual(summary["currency"], CURRENCY)
-        self.assertEqual(summary["closed_trades"], 3)
+        self.assertEqual(summary["closed_trades"], 2)
         self.assertGreater(Decimal(summary["equity"]), Decimal("0"))
         _, trades_path = SimulatedPortfolio(self.ledger).export_csv("us-demo", Path(self.tmp.name) / "us-out")
         with trades_path.open(encoding="utf-8") as handle:
             trades = list(csv.DictReader(handle))
-        self.assertEqual({row["symbol"] for row in trades}, {"AAPL", "MSFT", "NVDA"})
+        self.assertEqual({row["symbol"] for row in trades}, {"AAPL", "NVDA"})
         self.assertTrue(all(row["status"] == "closed" for row in trades))
 
         cli_ledger = Path(self.tmp.name) / "cli.sqlite"
@@ -426,7 +457,7 @@ class LedgerTests(unittest.TestCase):
         self.assertEqual(payload["timezone"], "America/New_York")
         self.assertEqual(payload["currency"], "USD")
         self.assertEqual(payload["equity"], summary["equity"])
-        self.assertEqual(payload["closed_trades"], 3)
+        self.assertEqual(payload["closed_trades"], 2)
 
     def test_synthetic_replay_stays_offline_and_non_negative_for_longs(self):
         rng = random.Random(7)
@@ -639,6 +670,102 @@ class NyseCalendarTests(unittest.TestCase):
             words = text.replace("/", " ").replace(",", " ").replace(".", " ").split()
             self.assertNotIn("SAR", words, path.name)
         self.assertEqual(DEFAULT_SYMBOLS[:3], ("AAPL", "MSFT", "NVDA"))
+
+
+class CorporateActionAccountingTests(unittest.TestCase):
+    def test_split_metadata_does_not_double_adjust_split_adjusted_closes(self):
+        sessions = nyse_sessions(date(2024, 1, 2), date(2024, 1, 10))
+        series = [
+            PriceBar(sessions[0], Decimal("50"), "AAPL"),
+            PriceBar(sessions[1], Decimal("50"), "AAPL", dividend=Decimal("1"), split_ratio=Decimal("2")),
+            PriceBar(sessions[2], Decimal("55"), "AAPL"),
+        ]
+        result = simulate(
+            zero_cost(fill_rule="signal_close"),
+            series,
+            [signal("AAPL", sessions[0], 2, "long", signal_id="corp-action")],
+        )
+        lot = result.lots[0]
+        self.assertEqual(lot.qty, Decimal("200.0000"))
+        self.assertEqual(lot.entry_close, Decimal("50"))
+        self.assertEqual(lot.pnl, Decimal("1200.00"))
+        self.assertEqual(result.marks[1].equity, Decimal("10200.00"))
+        self.assertEqual(result.marks[2].equity, Decimal("11200.00"))
+        self.assertEqual(result.marks[1].benchmark_equity, Decimal("10200.00"))
+        self.assertEqual(result.marks[2].benchmark_equity, Decimal("11220.00"))
+
+    def test_backtest_can_fail_closed_for_short_positions(self):
+        sessions = nyse_sessions(date(2024, 1, 2), date(2024, 1, 10))
+        series = [PriceBar(day, Decimal("100"), "AAPL") for day in sessions[:2]]
+        config = zero_cost(fill_rule="signal_close", allow_short=False)
+        result = simulate(config, series, [signal("AAPL", sessions[0], 1, "short", signal_id="short-disabled")])
+        self.assertEqual(result.lots, ())
+        self.assertEqual(result.scores[0].status, "rejected")
+
+
+    def test_forecast_context_keeps_provider_split_adjusted_history_unchanged(self):
+        from types import SimpleNamespace
+        from sim_portfolio.pretrained import PretrainedForecastForecaster
+
+        sessions = nyse_sessions(date(2024, 1, 2), date(2024, 2, 1))
+        values = ["50", "50.5", "51", "51.5", "50", "51", "52", "53"]
+        series = [
+            PriceBar(day, Decimal(value), "NVDA",
+                     split_ratio=Decimal("2") if index == 4 else Decimal("1"))
+            for index, (day, value) in enumerate(zip(sessions, values))
+        ]
+        captured = []
+
+        requested_horizons = []
+
+        def fake_forecast(prices, horizon, **_kwargs):
+            captured.extend(prices)
+            requested_horizons.append(horizon)
+            return SimpleNamespace(
+                horizon=horizon, confidence=Decimal("0.8"),
+                expected_return=Decimal("0.01"), model_id="test-model", signal="up",
+            )
+
+        forecaster = PretrainedForecastForecaster(enabled=True, forecast_fn=fake_forecast)
+        emitted = forecaster.forecast("NVDA", series)
+        self.assertEqual(captured, [50.0, 50.5, 51.0, 51.5, 50.0, 51.0, 52.0, 53.0])
+        self.assertEqual(requested_horizons, [6])
+        self.assertEqual(emitted.horizon, 5)
+
+
+    def test_replay_persists_corporate_actions_through_sqlite(self):
+        import tempfile
+        from pathlib import Path
+
+        sessions = nyse_sessions(date(2024, 1, 2), date(2024, 1, 10))
+        series = [
+            PriceBar(sessions[0], Decimal("50"), "AAPL"),
+            PriceBar(sessions[1], Decimal("50"), "AAPL", dividend=Decimal("1"), split_ratio=Decimal("2")),
+            PriceBar(sessions[2], Decimal("55"), "AAPL"),
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            summary = SimulatedPortfolio.replay(
+                Path(directory) / "actions.sqlite", "actions", series,
+                [signal("AAPL", sessions[0], 2, "long", signal_id="persist-actions")],
+                config=zero_cost(fill_rule="signal_close"),
+            )
+        self.assertEqual(summary["equity"], "11200.00")
+        self.assertEqual(summary["closed_trades"], 1)
+
+    def test_replay_persists_fail_closed_short_setting(self):
+        import tempfile
+        from pathlib import Path
+
+        sessions = nyse_sessions(date(2024, 1, 2), date(2024, 1, 10))
+        series = [PriceBar(day, Decimal("100"), "AAPL") for day in sessions[:2]]
+        with tempfile.TemporaryDirectory() as directory:
+            summary = SimulatedPortfolio.replay(
+                Path(directory) / "shorts.sqlite", "shorts", series,
+                [signal("AAPL", sessions[0], 1, "short", signal_id="persist-short-gate")],
+                config=zero_cost(fill_rule="signal_close", allow_short=False),
+            )
+        self.assertEqual(summary["closed_trades"], 0)
+        self.assertEqual(summary["rejected_trades"], 1)
 
 
 if __name__ == "__main__":
