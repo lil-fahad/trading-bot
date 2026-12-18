@@ -1,0 +1,66 @@
+from datetime import date
+import sys
+from types import SimpleNamespace
+
+import pytest
+
+from pretrained_forecast.errors import ForecastDependencyError
+from pretrained_forecast.us_data import fetch_us_daily, fetch_yfinance
+
+
+class FakeFrame:
+    empty = False
+
+    def iterrows(self):
+        return [
+            (date(2026, 12, 15), {"Close": 101.25, "Volume": 1000}),
+            (date(2026, 12, 16), {"Close": 102.50, "Volume": 1200}),
+        ]
+
+
+def test_yfinance_adapter_uses_requested_range_and_adjusted_closes(monkeypatch):
+    calls = []
+
+    class FakeTicker:
+        def __init__(self, symbol):
+            calls.append(("ticker", symbol))
+
+        def history(self, **kwargs):
+            calls.append(("history", kwargs))
+            return FakeFrame()
+
+    monkeypatch.setitem(sys.modules, "yfinance", SimpleNamespace(Ticker=FakeTicker))
+    rows = fetch_yfinance("AAPL", start=date(2026, 12, 1), end=date(2026, 12, 18))
+
+    assert calls[0] == ("ticker", "AAPL")
+    assert calls[1][1] == {
+        "interval": "1d",
+        "auto_adjust": True,
+        "actions": False,
+        "start": "2026-12-01",
+        "end": "2026-12-18",
+    }
+    assert [row["close"] for row in rows] == ["101.25", "102.5"]
+    assert all(row["symbol"] == "AAPL" for row in rows)
+
+
+def test_yfinance_is_an_optional_import(monkeypatch):
+    monkeypatch.delitem(sys.modules, "yfinance", raising=False)
+    real_import = __import__
+
+    def guarded(name, *args, **kwargs):
+        if name == "yfinance":
+            raise ImportError("blocked optional dependency")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr("builtins.__import__", guarded)
+    with pytest.raises(ForecastDependencyError, match="requirements-market-data"):
+        fetch_yfinance("AAPL")
+
+
+def test_provider_selection_never_silently_falls_back(monkeypatch):
+    called = []
+    monkeypatch.setattr("pretrained_forecast.us_data.fetch_yfinance", lambda *a, **k: called.append("yfinance") or [])
+    monkeypatch.setattr("pretrained_forecast.us_data.fetch_stooq", lambda *a, **k: called.append("stooq") or [])
+    fetch_us_daily("AAPL", source="yfinance")
+    assert called == ["yfinance"]

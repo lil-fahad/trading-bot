@@ -1,24 +1,25 @@
 """Run a real-market, costed, walk-forward paper backtest.
 
-Fetches public daily bars from Stooq, uses cached Chronos weights, and writes
-summary/equity/trade artifacts. This script has no broker integration.
+Fetches adjusted Yahoo Finance daily bars by default, uses cached Chronos weights,
+and writes summary/equity/trade artifacts. This script has no broker integration.
 """
 from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
 import json
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 import sys
 
-# Ensure repository-root packages are importable when this file is run by path.
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPOSITORY_ROOT))
 
 from pretrained_forecast.us_data import fetch_us_daily, write_bars_csv
 from sim_portfolio import PretrainedForecastForecaster, SimConfig, SimulatedPortfolio, load_prices_csv
+from sim_portfolio.market import nyse_sessions
 
 
 def trade_statistics(path: Path) -> dict:
@@ -39,9 +40,27 @@ def trade_statistics(path: Path) -> dict:
     }
 
 
-def run_symbol(args, symbol: str, start_date: date, output: Path, ledger: Path) -> dict:
-    rows = fetch_us_daily(symbol, args.source)
-    rows = [row for row in rows if date.fromisoformat(row["date"]) >= start_date]
+def validate_session_coverage(bars, symbol: str) -> int:
+    if not bars:
+        raise RuntimeError(f"{symbol}: no validated price bars.")
+    dates = [bar.date for bar in bars]
+    if any(left >= right for left, right in zip(dates, dates[1:])):
+        raise RuntimeError(f"{symbol}: price dates are not strictly increasing.")
+    expected = tuple(nyse_sessions(dates[0], dates[-1]))
+    actual = set(dates)
+    missing = [day for day in expected if day not in actual]
+    if missing:
+        sample = ", ".join(day.isoformat() for day in missing[:5])
+        raise RuntimeError(
+            f"{symbol}: {len(missing)} NYSE sessions are missing from the data sample "
+            f"(examples: {sample}); refusing to backtest a gapped series."
+        )
+    return len(expected)
+
+
+def run_symbol(args, symbol: str, start_date: date, end_date: date, output: Path, ledger: Path) -> dict:
+    rows = fetch_us_daily(symbol, args.source, start=start_date, end=end_date)
+    rows = [row for row in rows if start_date.isoformat() <= row["date"] < end_date.isoformat()]
     rows.sort(key=lambda row: row["date"])
     if len(rows) < 40:
         raise RuntimeError(f"{symbol}: only {len(rows)} valid daily bars after {start_date}; refusing a weak sample.")
@@ -49,6 +68,8 @@ def run_symbol(args, symbol: str, start_date: date, output: Path, ledger: Path) 
     raw_csv = output / "prices" / f"{symbol}.csv"
     write_bars_csv(raw_csv, rows)
     bars = load_prices_csv(raw_csv, symbol=symbol)
+    expected_sessions = validate_session_coverage(bars, symbol)
+    data_sha256 = hashlib.sha256(raw_csv.read_bytes()).hexdigest()
 
     forecaster = PretrainedForecastForecaster(
         model=args.model,
@@ -84,9 +105,17 @@ def run_symbol(args, symbol: str, start_date: date, output: Path, ledger: Path) 
     summary.update({
         "symbol": symbol,
         "source": args.source,
+        "currency": "USD",
+        "adjustment_policy": "auto_adjusted" if args.source == "yfinance" else "provider_defined",
+        "retrieved_at_utc": datetime.now(timezone.utc).isoformat(),
+        "requested_start": start_date.isoformat(),
+        "requested_end_exclusive": end_date.isoformat(),
         "data_start": bars[0].date.isoformat(),
         "data_end": bars[-1].date.isoformat(),
         "price_rows": len(bars),
+        "expected_nyse_sessions": expected_sessions,
+        "missing_nyse_sessions": 0,
+        "data_sha256": data_sha256,
         "model": args.model,
         "horizon_sessions": args.horizon,
         "rebalance_every_sessions": args.rebalance_every,
@@ -104,7 +133,7 @@ def run_symbol(args, symbol: str, start_date: date, output: Path, ledger: Path) 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Costed real-market walk-forward paper backtest; no live trading.")
     parser.add_argument("--symbols", nargs="+", default=["AAPL", "MSFT", "NVDA", "SPY"])
-    parser.add_argument("--source", choices=["stooq", "yfinance"], default="stooq")
+    parser.add_argument("--source", choices=["yfinance", "stooq"], default="yfinance")
     parser.add_argument("--years", type=int, default=5)
     parser.add_argument("--start-date", type=date.fromisoformat)
     parser.add_argument("--model", choices=["chronos-bolt-tiny", "timesfm-2.5"], default="chronos-bolt-tiny")
@@ -128,27 +157,31 @@ def main() -> int:
         parser.error("--rebalance-every must be positive")
 
     start_date = args.start_date or (date.today() - timedelta(days=365 * args.years))
+    end_date = date.today() + timedelta(days=1)
     args.output.mkdir(parents=True, exist_ok=True)
     summaries = []
     ledger = args.output / "paper-ledger.sqlite3"
     for symbol in args.symbols:
         ticker = symbol.strip().upper()
         print(f"Fetching and replaying {ticker} from {start_date}...", flush=True)
-        summary = run_symbol(args, ticker, start_date, args.output, ledger)
+        summary = run_symbol(args, ticker, start_date, end_date, args.output, ledger)
         summaries.append(summary)
         print(json.dumps(summary, indent=2), flush=True)
 
     report = {
         "disclaimer": "Historical simulation only. No broker connection or orders. Past performance does not establish future results.",
+        "data_source_policy": "One explicitly selected provider per run; no silent provider fallback.",
         "start_date_requested": start_date.isoformat(),
+        "end_date_exclusive": end_date.isoformat(),
         "model": args.model,
         "symbols": summaries,
     }
     (args.output / "summary.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     fields = [
-        "symbol", "data_start", "data_end", "price_rows", "total_return",
-        "benchmark_return", "excess_return", "max_drawdown", "sharpe",
-        "win_rate", "profit_factor", "expectancy_usd", "closed_trades",
+        "symbol", "source", "data_start", "data_end", "price_rows",
+        "expected_nyse_sessions", "missing_nyse_sessions", "data_sha256",
+        "total_return", "benchmark_return", "excess_return", "max_drawdown",
+        "sharpe", "win_rate", "profit_factor", "expectancy_usd", "closed_trades",
         "open_trades", "rejected_trades",
     ]
     with (args.output / "summary.csv").open("w", encoding="utf-8", newline="") as handle:
