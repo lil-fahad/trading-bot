@@ -108,7 +108,7 @@ class PretrainedForecastForecaster:
         future_split_factor = Decimal("1")
         for bar in reversed(history):
             prices.append(float(bar.close * future_split_factor))
-            future_split_factor *= bar.split_ratio
+            future_split_factor /= bar.split_ratio
         prices.reverse()
         result = predict(
             prices,
