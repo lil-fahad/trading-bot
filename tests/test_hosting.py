@@ -39,6 +39,14 @@ def test_workflow_builds_ghcr_and_keeps_deploy_off():
     assert "PRETRAINED_FORECAST_ENABLED" in workflow
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     example = (ROOT / ".env.example").read_text(encoding="utf-8")
+    example_values = {
+        key.strip(): value.strip()
+        for line in example.splitlines()
+        if line.strip() and not line.lstrip().startswith("#") and "=" in line
+        for key, value in [line.split("=", 1)]
+    }
+    for key in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_OWNER_CHAT_ID", "AI_API_KEY", "GEMINI_API_KEY"):
+        assert example_values.get(key, "") == ""
     assert "gemini-flash-lite-latest" in readme
     assert "gemini-3.5-flash-lite" in readme
     assert "https://generativelanguage.googleapis.com/v1beta/openai/" in readme
@@ -48,6 +56,21 @@ def test_workflow_builds_ghcr_and_keeps_deploy_off():
     assert "gemini-3.5-flash-lite" in example
     assert "ALERTS_ENABLED=false" in example
     assert "ALERTS_WATCHLIST" in example
+
+
+def test_temporary_telegram_session_is_manual_and_bounded():
+    workflow = (ROOT / ".github/workflows/telegram-session.yml").read_text(encoding="utf-8")
+    assert "workflow_dispatch:" in workflow
+    assert "schedule:" not in workflow
+    assert "TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}" in workflow
+    assert "TELEGRAM_OWNER_CHAT_ID: ${{ secrets.TELEGRAM_OWNER_CHAT_ID }}" in workflow
+    assert "AI_API_KEY: ${{ secrets.AI_API_KEY }}" in workflow
+    assert "GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}" in workflow
+    assert "if: github.ref == 'refs/heads/main'" in workflow
+    assert "timeout --signal=INT --kill-after=15s 5m" in workflow
+    assert "DEPLOY_SSH_KEY" not in workflow
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert "SQLite state are temporary" in readme
 
 
 def test_source_part_checksums_match_the_dockerfile():

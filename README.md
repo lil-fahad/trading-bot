@@ -12,7 +12,7 @@ Messages that are not slash commands are answered only in `TELEGRAM_OWNER_CHAT_I
 
 Gemini is called with OpenAI-compatible Chat Completions (`POST /v1/chat/completions`) and tool calling. The default model is `gemini-flash-lite-latest`. Set `AI_MODEL=gemini-3.5-flash-lite` when you want that pinned release instead of the floating alias. If no key is set, or the model does not answer within 30 seconds, the bot says so in Arabic and points at the slash commands, which still work.
 
-The key is `AI_API_KEY` from [Google AI Studio](https://aistudio.google.com/apikey). `GEMINI_API_KEY` is read only when `AI_API_KEY` is empty. The process never has a key built in. Replies use the figures tools return. A paper trade the model proposes stays pending until the owner sends `نعم` or `yes`, or taps the confirmation button.
+The key is `AI_API_KEY` from [Google AI Studio](https://aistudio.google.com/apikey). `GEMINI_API_KEY` is read only when `AI_API_KEY` is empty. The provider may offer free-tier quota, but availability and limits depend on its current model and account terms; a key does not guarantee unlimited free use. Check the current quota and billing settings before enabling it. For the temporary GitHub Actions session, add the key as the `AI_API_KEY` repository secret (or `GEMINI_API_KEY` as its alias). Without a key, slash commands still work and AI chat stays disabled. The process never has a key built in. Replies use the figures tools return. A paper trade the model proposes stays pending until the owner sends `نعم` or `yes`, or taps the confirmation button.
 
 ## Environment
 
@@ -87,6 +87,10 @@ Optional Actions secrets, written only when set:
 The job writes `/opt/trading-bot/.env` with mode `600`, pulls the image, and runs Compose. It does not print secret values. Nothing in this repo deploys on its own.
 
 On the VM, install Docker Engine and the Compose plugin, put the deploy user in the `docker` group, and leave inbound ports closed. The bot only needs outbound HTTPS to Telegram, `generativelanguage.googleapis.com`, and the Sahm host if you use it. Remove any Telegram webhook so long polling can run.
+
+### Temporary Telegram session through GitHub Actions
+
+For occasional use without a VM, `.github/workflows/telegram-session.yml` can be started manually from the Actions tab. Add `TELEGRAM_BOT_TOKEN` and `TELEGRAM_OWNER_CHAT_ID` as repository Actions secrets, then run **Telegram temporary session**. It polls for at most five minutes and then stops; start another run when needed. This is not a continuously available bot: the runner and its SQLite state are temporary, so paper positions and chat history do not persist between sessions. For continuous use, deploy to an always-on host instead.
 
 The Sahm client stays an optional read-only data plug-in. Import `telegram_bridge.sahm_client.SahmClient` as before. `QuoteClient` is an alias of that class. Sahm calls do not place orders and do not change the market.
 
