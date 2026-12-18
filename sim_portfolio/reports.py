@@ -10,7 +10,7 @@ from pathlib import Path
 from .constants import DISCLAIMER, DISCLAIMER_AR, MODULE_TITLE
 from .engine import SimConfig
 from .errors import SimPortfolioError
-from .metrics import hit_rate_by_horizon, max_drawdown, sharpe_ratio, total_return, win_rate
+from .metrics import expectancy, hit_rate_by_horizon, max_drawdown, profit_factor, sharpe_ratio, total_return, win_rate
 
 _RATIO = Decimal("0.00000001")
 
@@ -49,6 +49,8 @@ def build_summary(
     drawdown = max_drawdown(equities) if equities else Decimal("0")
     sharpe = sharpe_ratio(equities, config.trading_days) if equities else None
     wins = win_rate(closed_pnls)
+    factor = profit_factor(closed_pnls)
+    trade_expectancy = expectancy(closed_pnls)
     hits = hit_rate_by_horizon(signal_hits)
     hit_payload = {}
     for horizon, row in sorted(hits.items()):
@@ -75,6 +77,8 @@ def build_summary(
         "benchmark_return": _text_ratio(bench_return),
         "excess_return": _text_ratio(excess),
         "win_rate": _text_ratio(wins),
+        "profit_factor": _text_ratio(factor),
+        "expectancy": _text_money(trade_expectancy) if trade_expectancy is not None else None,
         "max_drawdown": _text_ratio(drawdown),
         "sharpe": None if sharpe is None else f"{sharpe:.6f}",
         "closed_trades": len(closed_pnls),
@@ -110,6 +114,8 @@ def arabic_summary(summary: dict) -> str:
         f"شراء واحتفاظ: {_percent(summary['benchmark_return'], signed=True)}",
         f"الفرق عن المقارنة: {_percent(summary['excess_return'], signed=True)}",
         f"نسبة الصفقات الرابحة: {_percent(summary['win_rate'], signed=False)}",
+        f"معامل الربح: {summary['profit_factor'] if summary['profit_factor'] is not None else 'غير متاح'}",
+        f"متوسط صافي الصفقة: {summary['expectancy'] if summary['expectancy'] is not None else 'غير متاح'} {summary['currency']}",
         f"أقصى تراجع: {_percent(summary['max_drawdown'], signed=False)}",
         "نسبة شارب: " + (summary["sharpe"] if summary["sharpe"] is not None else "غير متاح"),
         "دقة الإشارة حسب الأفق:",
