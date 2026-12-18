@@ -68,6 +68,7 @@ class SimConfig:
     exchange: str = EXCHANGE
     timezone: str = TIMEZONE
     currency: str = CURRENCY
+    allow_short: bool = True
 
     def __post_init__(self) -> None:
         starting = _positive_money(self.starting_cash, "starting_cash")
@@ -86,6 +87,8 @@ class SimConfig:
             raise SimPortfolioError("fraction cannot exceed max_gross_fraction.")
         if self.sizing == SIZING_FIXED and fixed is None:
             raise SimPortfolioError("fixed_notional sizing needs fixed_notional.")
+        if not isinstance(self.allow_short, bool):
+            raise SimPortfolioError("allow_short must be a boolean.")
         if isinstance(self.trading_days, bool) or not isinstance(self.trading_days, int) or not 1 <= self.trading_days <= 366:
             raise SimPortfolioError("trading_days must be an integer from 1 to 366.")
         exchange = str(self.exchange).strip().upper()
@@ -205,6 +208,7 @@ class _OpenLot:
     entry_fill: Decimal
     entry_fee: Decimal
     exit_index: int | None
+    dividend_cash: Decimal = Decimal("0")
 
 
 def slipped_price(close: Decimal, side: str, *, entry: bool, slippage_bps: Decimal) -> Decimal:
@@ -336,6 +340,32 @@ def simulate(config: SimConfig, bars: list[PriceBar], signals: list[ForecastSign
     fee_rate = config.fee_bps / BPS
 
     for day in dates:
+        # Apply ex-date actions to positions held before today's close. Raw closes
+        # remain the execution and marking prices; splits alter share quantity.
+        for symbol in symbols:
+            action_bar = next((bar for bar in grouped[symbol] if bar.date == day), None)
+            if action_bar is None:
+                continue
+            ratio = action_bar.split_ratio
+            if ratio != Decimal("1"):
+                for lot in open_lots:
+                    if lot.symbol == symbol:
+                        lot.qty *= ratio
+                        lot.entry_close /= ratio
+                        lot.entry_fill /= ratio
+                if day != dates[0] and symbol in benchmark_shares:
+                    benchmark_shares[symbol] *= ratio
+            if action_bar.dividend:
+                for lot in open_lots:
+                    if lot.symbol == symbol:
+                        cash_delta = lot.qty * action_bar.dividend
+                        if lot.side == "short":
+                            cash_delta = -cash_delta
+                        cash = money(cash + cash_delta)
+                        lot.dividend_cash += cash_delta
+                if day != dates[0] and symbol in benchmark_shares:
+                    benchmark_cash = money(benchmark_cash + benchmark_shares[symbol] * action_bar.dividend)
+
         still_open: list[_OpenLot] = []
         for lot in open_lots:
             exit_day = None if lot.exit_index is None else grouped[lot.symbol][lot.exit_index].date
@@ -348,10 +378,10 @@ def simulate(config: SimConfig, bars: list[PriceBar], signals: list[ForecastSign
             exit_fee = money(proceeds * fee_rate)
             if lot.side == "long":
                 cash = money(cash + proceeds - exit_fee)
-                pnl = money(proceeds - money(lot.qty * lot.entry_fill) - lot.entry_fee - exit_fee)
+                pnl = money(proceeds - money(lot.qty * lot.entry_fill) - lot.entry_fee - exit_fee + lot.dividend_cash)
             else:
                 cash = money(cash - proceeds - exit_fee)
-                pnl = money(money(lot.qty * lot.entry_fill) - proceeds - lot.entry_fee - exit_fee)
+                pnl = money(money(lot.qty * lot.entry_fill) - proceeds - lot.entry_fee - exit_fee + lot.dividend_cash)
             closed.append(
                 LotResult(
                     signal_id=lot.signal_id,
@@ -422,6 +452,8 @@ def simulate(config: SimConfig, bars: list[PriceBar], signals: list[ForecastSign
 
 def _try_open(config, plan, grouped, cash, open_lots, day, fee_rate, ffill):
     signal = plan.signal
+    if signal.direction == "short" and not config.allow_short:
+        return None
     close = grouped[signal.symbol][plan.entry_index].close
     fill = slipped_price(close, signal.direction, entry=True, slippage_bps=config.slippage_bps)
     equity, gross = _mark(cash, open_lots, ffill, day)
