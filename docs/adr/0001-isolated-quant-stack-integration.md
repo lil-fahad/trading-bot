@@ -104,3 +104,8 @@ This design adds some interfaces and explicit wiring, but keeps the worker light
 - Selecting a production-grade licensed market-data vendor.
 - Implementing broker connectivity or live order execution.
 - Enabling any Quant feature in the deployed Telegram worker.
+
+
+### Historical execution-price and corporate-action policy
+
+The explicit Yahoo Finance walk-forward backtest must request raw `Close` values (`auto_adjust=false`) and retrieve corporate actions separately. Dividends are credited to long positions on ex-dates, and split ratios adjust held quantities and per-share entry basis before marking or closing positions. The same actions are applied to the buy-and-hold benchmark. Adjusted closes must never be used as executable fills. Data providers that cannot supply a complete corporate-action feed are not eligible for this backtest. Short entries remain disabled until a reliable, date-aligned stock-borrow fee source and its accrual convention are implemented. These constraints are specific to the real-market backtest and do not silently change the defaults of the general-purpose simulator.
