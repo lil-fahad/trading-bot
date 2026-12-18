@@ -641,5 +641,34 @@ class NyseCalendarTests(unittest.TestCase):
         self.assertEqual(DEFAULT_SYMBOLS[:3], ("AAPL", "MSFT", "NVDA"))
 
 
+class CorporateActionAccountingTests(unittest.TestCase):
+    def test_split_and_dividend_are_accounted_for_using_raw_closes(self):
+        sessions = nyse_sessions(date(2024, 1, 2), date(2024, 1, 10))
+        series = [
+            PriceBar(sessions[0], Decimal("100"), "AAPL"),
+            PriceBar(sessions[1], Decimal("50"), "AAPL", dividend=Decimal("1"), split_ratio=Decimal("2")),
+            PriceBar(sessions[2], Decimal("55"), "AAPL"),
+        ]
+        result = simulate(
+            zero_cost(fill_rule="signal_close"),
+            series,
+            [signal("AAPL", sessions[0], 2, "long", signal_id="corp-action")],
+        )
+        lot = result.lots[0]
+        self.assertEqual(lot.qty, Decimal("200.0000"))
+        self.assertEqual(lot.entry_close, Decimal("50"))
+        self.assertEqual(lot.pnl, Decimal("1200.00"))
+        self.assertEqual(result.marks[1].equity, Decimal("10200.00"))
+        self.assertEqual(result.marks[2].equity, Decimal("11200.00"))
+
+    def test_backtest_can_fail_closed_for_short_positions(self):
+        sessions = nyse_sessions(date(2024, 1, 2), date(2024, 1, 10))
+        series = [PriceBar(day, Decimal("100"), "AAPL") for day in sessions[:2]]
+        config = zero_cost(fill_rule="signal_close", allow_short=False)
+        result = simulate(config, series, [signal("AAPL", sessions[0], 1, "short", signal_id="short-disabled")])
+        self.assertEqual(result.lots, ())
+        self.assertEqual(result.scores[0].status, "rejected")
+
+
 if __name__ == "__main__":
     unittest.main()
