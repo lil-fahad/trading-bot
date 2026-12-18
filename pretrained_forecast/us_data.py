@@ -1,7 +1,7 @@
 """Public US daily bars. Providers are optional and are never used by the bot.
 
-Yahoo Finance data is requested with auto_adjust=True. Stooq remains an explicit
-legacy option, but callers must not silently fall back between providers.
+Yahoo Finance supplies raw execution closes plus explicit dividends and splits.
+Stooq remains an explicit legacy option, but callers must not silently fall back.
 """
 from __future__ import annotations
 
@@ -71,11 +71,22 @@ def parse_daily_bars(text: str, symbol: str) -> list[dict]:
             volume_text = str(raw.get(volume_key, "")).strip()
             if volume_text and volume_text.lower() != "null":
                 volume = volume_text
+        dividend_text = str(raw.get(fields.get("dividends", ""), "0") or "0").strip()
+        split_text = str(raw.get(fields.get("stock splits", fields.get("splits", "")), "0") or "0").strip()
+        try:
+            dividend = float(dividend_text or 0)
+            split = float(split_text or 0)
+        except (TypeError, ValueError):
+            raise ForecastError(f"Invalid corporate action for {ticker}.") from None
+        if not math.isfinite(dividend) or dividend < 0 or not math.isfinite(split) or split < 0:
+            raise ForecastError(f"Invalid corporate action for {ticker}.")
         rows.append({
             "date": normalized_day,
             "symbol": ticker,
             "close": close_text,
             "volume": volume,
+            "dividend": format(dividend, ".12g"),
+            "split_ratio": format(split if split > 0 else 1.0, ".12g"),
         })
     if not rows:
         raise ForecastError(f"No daily rows were found for {ticker}.")
@@ -86,7 +97,7 @@ def write_bars_csv(path: Path, rows: list[dict]) -> None:
     destination = Path(path)
     destination.parent.mkdir(parents=True, exist_ok=True)
     with destination.open("w", newline="", encoding="utf-8") as handle:
-        writer = csv.DictWriter(handle, fieldnames=("date", "symbol", "close", "volume"))
+        writer = csv.DictWriter(handle, fieldnames=("date", "symbol", "close", "volume", "dividend", "split_ratio"))
         writer.writeheader()
         for row in rows:
             writer.writerow({
@@ -94,6 +105,8 @@ def write_bars_csv(path: Path, rows: list[dict]) -> None:
                 "symbol": row["symbol"],
                 "close": row["close"],
                 "volume": "" if row.get("volume") is None else row["volume"],
+                "dividend": row.get("dividend", "0"),
+                "split_ratio": row.get("split_ratio", "1"),
             })
 
 
@@ -123,10 +136,10 @@ def fetch_yfinance(
     start: date | str | None = None,
     end: date | str | None = None,
 ) -> list[dict]:
-    """Download adjusted daily USD bars for an explicit date range.
+    """Download raw daily USD closes and corporate actions for a date range.
 
-    yfinance is imported only when this adapter is called. No provider fallback
-    occurs here. End follows Yahoo's exclusive-end convention.
+    Raw Close is used for executable fills. Dividends and split ratios are
+    returned separately for cash/quantity accounting. End is exclusive.
     """
     ticker = normalize_ticker(symbol)
     try:
@@ -141,8 +154,8 @@ def fetch_yfinance(
     try:
         history_args = {
             "interval": "1d",
-            "auto_adjust": True,
-            "actions": False,
+            "auto_adjust": False,
+            "actions": True,
         }
         if start_text is not None:
             history_args["start"] = start_text
@@ -157,18 +170,27 @@ def fetch_yfinance(
     if frame is None or getattr(frame, "empty", True):
         raise ForecastError(f"Yahoo Finance returned no daily rows for {ticker}.")
 
-    lines = ["Date,Close,Volume"]
+    lines = ["Date,Close,Volume,Dividends,Stock Splits"]
     try:
         for stamp, row in frame.iterrows():
             close = row.get("Close")
             volume = row.get("Volume")
+            dividend = row.get("Dividends", 0) or 0
+            split = row.get("Stock Splits", 0) or 0
             if close is None:
                 continue
             close_value = float(close)
             if not math.isfinite(close_value) or close_value <= 0:
                 raise ForecastError(f"Yahoo Finance returned an invalid close for {ticker}.")
             day = str(stamp)[:10]
-            lines.append(f"{day},{close_value:.12g},{'' if volume is None else volume}")
+            dividend_value = float(dividend)
+            split_value = float(split)
+            if not math.isfinite(dividend_value) or dividend_value < 0 or not math.isfinite(split_value) or split_value < 0:
+                raise ForecastError(f"Yahoo Finance returned an invalid corporate action for {ticker}.")
+            lines.append(
+                f"{day},{close_value:.12g},{'' if volume is None else volume},"
+                f"{dividend_value:.12g},{split_value:.12g}"
+            )
     except ForecastError:
         raise
     except Exception as exc:
