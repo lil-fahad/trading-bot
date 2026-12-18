@@ -68,7 +68,7 @@ class SimConfig:
     exchange: str = EXCHANGE
     timezone: str = TIMEZONE
     currency: str = CURRENCY
-    allow_short: bool = True
+    allow_short: bool = False
 
     def __post_init__(self) -> None:
         starting = _positive_money(self.starting_cash, "starting_cash")
