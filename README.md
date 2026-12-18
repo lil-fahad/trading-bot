@@ -36,6 +36,10 @@ See `.env.example`. Do not commit filled-in values.
 
 The image is a long-polling worker. It does not listen on a port. Build it with the Dockerfile. `docker-compose.yml` keeps SQLite and the generated config on a volume at `/data` and restarts unless stopped.
 
+The container starts through `runtime_guard.supervisor`, which validates the Telegram token, owner chat ID, and writable `/data` storage before launching the worker. If the worker exits unexpectedly, the supervisor retries up to three times with bounded exponential backoff (2, 4, then 8 seconds) and sends owner-only operational notifications. A clean exit is not restarted, and SIGTERM/SIGINT are forwarded to the worker. Notification failures never mask the worker's exit status. This is process-level resilience, not a guarantee against market-data, provider, or exchange outages; broker execution remains disabled.
+
+The supervisor also runs read-only health probes every `AUTOPILOT_HEALTH_INTERVAL_SECONDS` (default 60): Telegram `getMe`/`getWebhookInfo` (including webhook-vs-long-polling conflicts), the configured OpenAI-compatible AI `/models` endpoint when an AI key is present, free disk space, and SQLite `PRAGMA quick_check` for database files under `/data`. It alerts only when the fault set changes and sends a recovery message when a fault clears. If `ALERTS_ENABLED=true`, it checks the configured watchlist CSV files for missing or stale modification times; the default maximum age is five days and can be adjusted with `AUTOPILOT_PRICE_MAX_AGE_SECONDS`. This CSV check does not certify a live market-data feed or validate intraday quote freshness. The supervisor also holds an advisory lock in `/data` to prevent duplicate long-polling workers that share the same volume. These checks are diagnostic; they do not repair a bad database, refresh price files, or place/cancel orders.
+
 Forecast alerts can run as an optional Compose service profile:
 
 ```bash

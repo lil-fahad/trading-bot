@@ -34,10 +34,11 @@ RUN pip install --no-cache-dir -r requirements.lock \
  && chown bot:bot /data
 
 COPY forecast_alerts /app/forecast_alerts
-RUN chown -R bot:bot /app/forecast_alerts
+COPY runtime_guard /app/runtime_guard
+RUN chown -R bot:bot /app/forecast_alerts /app/runtime_guard
 
 USER bot
 
 # Long-polling worker. No TCP port is published.
 # Optional separate process: python -m forecast_alerts (ALERTS_ENABLED defaults false).
-CMD ["python", "-m", "telegram_bridge.worker"]
+CMD ["python", "-m", "runtime_guard.supervisor"]
