@@ -4,7 +4,7 @@ US-equity paper bot for one Telegram owner. Prices are USD. Sessions follow the 
 
 It can still answer slash commands, and the owner can also write ordinary Arabic or English. Free text goes to Google Gemini. The model can read quotes, forecasts, scans, the paper book, and P&L. It cannot place a real order or move money. Live brokerage orders are disabled. A paper contract is recorded only after the owner confirms it.
 
-This repository does not contain a Telegram token, a Gemini key, a chat id, or a database. The application source is the checksummed `source.part.00`–`source.part.10` archive. The Dockerfile verifies those checksums and unpacks them.
+This repository does not contain a Telegram token, a Gemini key, a chat id, or a database. The application source is the checksummed `source.part.00`–`source.part.14` archive. The Dockerfile verifies those checksums and unpacks them.
 
 ## Chat
 
