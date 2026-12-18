@@ -36,6 +36,8 @@ See `.env.example`. Do not commit filled-in values.
 
 The image is a long-polling worker. It does not listen on a port. Build it with the Dockerfile. `docker-compose.yml` keeps SQLite and the generated config on a volume at `/data` and restarts unless stopped.
 
+The container starts through `runtime_guard.supervisor`, which validates the Telegram token, owner chat ID, and writable `/data` storage before launching the worker. If the worker exits unexpectedly, the supervisor retries up to three times with bounded exponential backoff (2, 4, then 8 seconds) and sends owner-only operational notifications. A clean exit is not restarted, and SIGTERM/SIGINT are forwarded to the worker. Notification failures never mask the worker's exit status. This is process-level resilience, not a guarantee against market-data, provider, or exchange outages; broker execution remains disabled.
+
 Forecast alerts can run as an optional Compose service profile:
 
 ```bash
