@@ -340,8 +340,8 @@ def simulate(config: SimConfig, bars: list[PriceBar], signals: list[ForecastSign
     fee_rate = config.fee_bps / BPS
 
     for day in dates:
-        # Apply ex-date actions to positions held before today's close. Raw closes
-        # remain the execution and marking prices; splits alter share quantity.
+        # Apply ex-date dividends to positions held before today's close. The
+        # split-adjusted close remains the execution and marking price.
         for symbol in symbols:
             action_bar = next((bar for bar in grouped[symbol] if bar.date == day), None)
             if action_bar is None:
