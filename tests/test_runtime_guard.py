@@ -209,7 +209,7 @@ def test_supervisor_notifies_on_health_degradation_and_recovery():
     assert result == 0
     assert len(alerts) == 2
     assert "storage_low" in alerts[0]
-    assert "استعادة الخدمة" in alerts[1]
+    assert "تم حل الخلل" in alerts[1]
 
 
 def test_supervisor_rejects_unsafe_health_interval():
