@@ -1,4 +1,4 @@
-import subprocess
+import math
 
 import pytest
 
@@ -91,3 +91,31 @@ def test_restart_policy_rejects_unbounded_or_invalid_values():
     with pytest.raises(ValueError):
         RestartPolicy(base_delay_seconds=0)
     assert MAX_RESTARTS == 3
+
+@pytest.mark.parametrize("value", [math.nan, math.inf, -math.inf])
+def test_restart_policy_rejects_non_finite_delays(value):
+    with pytest.raises(ValueError):
+        RestartPolicy(base_delay_seconds=value)
+    with pytest.raises(ValueError):
+        RestartPolicy(max_delay_seconds=value)
+
+
+def test_notification_failure_does_not_break_worker_recovery():
+    exits = iter([9, 0])
+
+    class FakeProcess:
+        def __init__(self, command, **kwargs):
+            self.returncode = next(exits)
+
+        def wait(self):
+            return self.returncode
+
+    result = supervise(
+        ["python", "-m", "telegram_bridge.worker"],
+        {"TELEGRAM_BOT_TOKEN": TOKEN, "TELEGRAM_OWNER_CHAT_ID": "12345"},
+        policy=RestartPolicy(max_restarts=1, base_delay_seconds=1, max_delay_seconds=1),
+        process_factory=FakeProcess,
+        sleeper=lambda _: None,
+        notifier=lambda *_: (_ for _ in ()).throw(RuntimeError("telegram unavailable")),
+    )
+    assert result == 0
