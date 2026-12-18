@@ -27,8 +27,9 @@ PY
 # Keep the maintained, reviewable forecasting package authoritative over the
 # legacy embedded source snapshot.
 COPY pretrained_forecast /app/pretrained_forecast
+COPY requirements-sim.txt /app/requirements-sim.txt
 
-RUN pip install --no-cache-dir -r requirements.lock \
+RUN pip install --no-cache-dir -r requirements.lock -r requirements-sim.txt \
  && useradd --uid 10001 --create-home --shell /usr/sbin/nologin bot \
  && mkdir -p /data \
  && chown bot:bot /data
