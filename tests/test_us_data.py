@@ -18,7 +18,7 @@ class FakeFrame:
         ]
 
 
-def test_yfinance_adapter_uses_requested_range_and_adjusted_closes(monkeypatch):
+def test_yfinance_adapter_uses_requested_range_and_raw_closes(monkeypatch):
     calls = []
 
     class FakeTicker:
@@ -35,8 +35,8 @@ def test_yfinance_adapter_uses_requested_range_and_adjusted_closes(monkeypatch):
     assert calls[0] == ("ticker", "AAPL")
     assert calls[1][1] == {
         "interval": "1d",
-        "auto_adjust": True,
-        "actions": False,
+        "auto_adjust": False,
+        "actions": True,
         "start": "2026-12-01",
         "end": "2026-12-18",
     }
