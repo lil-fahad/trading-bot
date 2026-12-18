@@ -22,11 +22,11 @@ The Quant layer will be disabled by default and will not connect to a broker or 
 ### Architecture
 
 - **Domain:** immutable market-data, forecast, risk, and run-result contracts; validation and orchestration rules only.
-- **Ports:** protocols for market-data history, forecasting, portfolio simulation, persistence, telemetry, and execution.
+- **Ports:** protocols for market-data history, forecasting, paper simulation, and telemetry. The existing simulator adapter owns its local SQLite ledger; a generic persistence port is deferred.
 - **Adapters:** existing `pretrained_forecast` and `sim_portfolio` implementations first; additional providers or engines must implement a port without leaking vendor types into the domain.
 - **Application service:** coordinates one run, validates inputs and outputs, records provenance, and returns a structured result.
 - **API adapter:** optional FastAPI application in a separate process. It must not be mounted into or started by the Telegram long-polling worker.
-- **Execution boundary:** no live execution adapter is implemented in this phase. The execution port is absent/disabled and must fail closed if requested.
+- **Execution boundary:** no execution port or execution adapter is implemented in this phase. Live mode is not a valid request mode and must fail closed.
 
 ### Runtime and event-loop isolation
 
