@@ -1,0 +1,4 @@
+# Optional, open Apache-2.0 IBM Granite TTM zero-shot benchmark adapter.
+# Install only in a research/backtest environment; never needed by the Telegram runtime.
+granite-tsfm[notebooks]==0.3.3
+pandas<3
