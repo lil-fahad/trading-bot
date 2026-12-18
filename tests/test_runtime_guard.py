@@ -220,3 +220,25 @@ def test_supervisor_rejects_unsafe_health_interval():
             process_factory=lambda *args, **kwargs: None,
             health_interval_seconds=0,
         )
+
+
+def test_supervisor_confirms_worker_recovery_after_restart():
+    exits = iter([9, 0])
+    alerts = []
+
+    class FakeProcess:
+        def wait(self, timeout=None):
+            return next(exits)
+
+    result = supervise(
+        ["python", "-m", "telegram_bridge.worker"],
+        {"TELEGRAM_BOT_TOKEN": TOKEN, "TELEGRAM_OWNER_CHAT_ID": "12345"},
+        policy=RestartPolicy(max_restarts=1, base_delay_seconds=1, max_delay_seconds=1),
+        process_factory=lambda *args, **kwargs: FakeProcess(),
+        sleeper=lambda _: None,
+        notifier=lambda env, message: alerts.append(message),
+        healthcheck=lambda: (),
+        health_interval_seconds=5,
+    )
+    assert result == 0
+    assert any("تمت إعادة تشغيل العامل بنجاح" in message for message in alerts)
