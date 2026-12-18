@@ -1,7 +1,8 @@
 """Public US daily bars. Providers are optional and are never used by the bot.
 
-Yahoo Finance supplies raw execution closes plus explicit dividends and splits.
-Stooq remains an explicit legacy option, but callers must not silently fall back.
+Yahoo Finance Close is split-adjusted by the provider, while dividends and split
+events are returned separately. Split ratios are audit metadata, not a second
+share adjustment. Stooq remains explicit; callers never silently fall back.
 """
 from __future__ import annotations
 
@@ -136,10 +137,12 @@ def fetch_yfinance(
     start: date | str | None = None,
     end: date | str | None = None,
 ) -> list[dict]:
-    """Download raw daily USD closes and corporate actions for a date range.
+    """Download split-adjusted, dividend-unadjusted closes and actions.
 
-    Raw Close is used for executable fills. Dividends and split ratios are
-    returned separately for cash/quantity accounting. End is exclusive.
+    With auto_adjust=False, Yahoo's Close series is already split-adjusted
+    but not dividend-adjusted. Dividends are returned separately for cash
+    accounting; split ratios are retained as provenance and must not be applied
+    to share quantity a second time. End is exclusive.
     """
     ticker = normalize_ticker(symbol)
     try:
