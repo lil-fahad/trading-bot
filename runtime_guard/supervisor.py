@@ -6,6 +6,7 @@ owner-only operational notifications.
 """
 from __future__ import annotations
 
+import math
 import os
 import re
 import signal
@@ -31,10 +32,10 @@ class RestartPolicy:
     def __post_init__(self) -> None:
         if type(self.max_restarts) is not int or not 0 <= self.max_restarts <= 10:
             raise ValueError("max_restarts must be an integer from 0 to 10")
-        if self.base_delay_seconds <= 0:
-            raise ValueError("base_delay_seconds must be positive")
-        if self.max_delay_seconds < self.base_delay_seconds:
-            raise ValueError("max_delay_seconds must be at least base_delay_seconds")
+        if not math.isfinite(self.base_delay_seconds) or self.base_delay_seconds <= 0:
+            raise ValueError("base_delay_seconds must be finite and positive")
+        if not math.isfinite(self.max_delay_seconds) or self.max_delay_seconds < self.base_delay_seconds:
+            raise ValueError("max_delay_seconds must be finite and at least base_delay_seconds")
 
 
 def validate_environment(env: Mapping[str, str], data_dir: Path) -> None:
@@ -122,11 +123,22 @@ def supervise(
             # Embedded/test environments may not run in the main thread.
             continue
 
+    def safe_notify(message: str) -> None:
+        try:
+            notifier(env, message)
+        except Exception:
+            # A failed notification must not prevent recovery or mask the worker exit.
+            return
+
     restart_count = 0
     try:
         while True:
-            current_process = process_factory(list(command), env=dict(env))
-            exit_code = int(current_process.wait())
+            try:
+                current_process = process_factory(list(command), env=dict(env))
+                exit_code = int(current_process.wait())
+            except OSError:
+                current_process = None
+                exit_code = 127
             current_process = None
 
             if exit_code == 0:
@@ -135,19 +147,17 @@ def supervise(
                 return 128 + abs(exit_code) if exit_code < 0 else exit_code
 
             if restart_count >= policy.max_restarts:
-                notifier(
-                    env,
+                safe_notify(
                     "تنبيه تشغيلي: توقف بوت Telegram بعد استنفاد محاولات الاستعادة. "
-                    "لم يتم تنفيذ أي تداول.",
+                    "لم يتم تنفيذ أي تداول."
                 )
                 return exit_code
 
             restart_count += 1
-            notifier(
-                env,
+            safe_notify(
                 f"تنبيه تشغيلي: توقف عامل Telegram بشكل غير متوقع "
                 f"(محاولة الاستعادة {restart_count}/{policy.max_restarts}). "
-                "سيتم إعادة تشغيله تلقائياً؛ لم يتم تنفيذ أي تداول.",
+                "سيتم إعادة تشغيله تلقائياً؛ لم يتم تنفيذ أي تداول."
             )
             delay = min(
                 policy.base_delay_seconds * (2 ** (restart_count - 1)),
