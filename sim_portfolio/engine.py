@@ -364,7 +364,15 @@ def simulate(config: SimConfig, bars: list[PriceBar], signals: list[ForecastSign
                         cash = money(cash + cash_delta)
                         lot.dividend_cash += cash_delta
                 if day != dates[0] and symbol in benchmark_shares:
-                    benchmark_cash = money(benchmark_cash + benchmark_shares[symbol] * action_bar.dividend)
+                    dividend_cash = money(benchmark_shares[symbol] * action_bar.dividend)
+                    reinvest_fill = slipped_price(
+                        action_bar.close, "long", entry=True, slippage_bps=config.slippage_bps
+                    )
+                    reinvest_qty = shares_down(dividend_cash / (reinvest_fill * (Decimal("1") + fee_rate)))
+                    reinvest_notional = money(reinvest_qty * reinvest_fill)
+                    reinvest_fee = money(reinvest_notional * fee_rate)
+                    benchmark_shares[symbol] += reinvest_qty
+                    benchmark_cash = money(benchmark_cash + dividend_cash - reinvest_notional - reinvest_fee)
 
         still_open: list[_OpenLot] = []
         for lot in open_lots:
