@@ -193,7 +193,7 @@ def main() -> int:
         "total_return", "benchmark_return", "excess_return", "max_drawdown",
         "sharpe", "win_rate", "profit_factor", "expectancy_usd", "closed_trades",
         "open_trades", "rejected_trades", "short_positions_enabled",
-        "adjustment_policy", "corporate_actions",
+        "benchmark_policy", "adjustment_policy", "corporate_actions",
     ]
     with (args.output / "summary.csv").open("w", encoding="utf-8", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=fields)
