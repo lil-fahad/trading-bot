@@ -1,6 +1,6 @@
 # ADR-0001: Isolated Quant Stack Integration
 
-- **Status:** Proposed for implementation on `feat/real-market-paper-backtest`
+- **Status:** Implemented on `integration/cohesive-trading-stack`; pending PR review before any merge to `main`
 - **Date:** 2026-12-18
 - **Decision owners:** Repository maintainers
 - **Scope:** Research, historical evaluation, paper simulation, and optional read-only API exposure
@@ -9,7 +9,7 @@
 
 The repository currently contains a Telegram long-polling worker, a standalone `sim_portfolio` paper ledger, a pretrained-forecast adapter, and a real-market walk-forward backtest workflow. The Telegram worker is not an ASGI service and must remain operationally independent from research workloads.
 
-The latest real-market workflow installed the pinned Chronos stack successfully but stopped before replay because the Stooq request for AAPL returned HTTP 404. This is a data-provider availability failure; it is not a model-quality result. No performance claim may be made until valid data has been acquired, validated, and the report artifact exists.
+An earlier Stooq-backed run failed because the AAPL request returned HTTP 404; that failure was a provider-availability issue, not a model-quality result. The current explicit real-market workflow uses the Yahoo Finance adapter with a declared corporate-action policy, validates complete NYSE sessions, and produces costed walk-forward reports. Results must always be tied to the exact commit and artifact from the run that generated them; older branch results must not be presented as results for a newer integration head.
 
 The integration must preserve the existing runtime and paper-only boundary. Optional quant dependencies must not become import-time requirements for the Telegram worker.
 
