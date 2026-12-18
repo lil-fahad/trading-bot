@@ -22,6 +22,14 @@ def pytest_configure(config):
         archive.write_bytes(raw)
         with tarfile.open(archive, "r:gz") as handle:
             handle.extractall(dest, filter="data")
+        # The reviewable package in the repository is authoritative. The
+        # embedded runtime archive is retained for legacy modules, but must
+        # not shadow the package under test.
+        shutil.copytree(
+            ROOT / "pretrained_forecast",
+            dest / "pretrained_forecast",
+            dirs_exist_ok=True,
+        )
         source = str(dest)
     if source not in sys.path:
         sys.path.insert(0, source)
