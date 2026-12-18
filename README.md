@@ -333,3 +333,43 @@ python -m pip install -r requirements-granite-ttm.txt
 ```
 
 Cache its weights explicitly in the configured model cache before running offline evaluation, or use the evaluator's explicit download option. The normal bot image does not install or load Granite, and this addition does not enable trading, send orders, or alter the existing paper-only confirmation flow. Review the model card and its Apache-2.0 license at https://huggingface.co/ibm-granite/granite-timeseries-ttm-r2.
+
+
+## Optional NVIDIA GPU portfolio optimization
+
+The separate `nvidia_portfolio` research module adds long-only Mean-CVaR portfolio allocation using NVIDIA's maintained **Portfolio Optimization with cuOpt** blueprint. It is intentionally separate from the Telegram worker, forecast signal generation, and the local paper ledger.
+
+**What it does**
+- Converts caller-supplied `date,close,symbol` price rows into a wide price panel.
+- Requires at least 60 NYSE sessions and complete date coverage for every selected ticker; it rejects missing rows rather than silently dropping data.
+- Computes log returns, generates KDE scenarios on GPU with RAPIDS cuML, and solves the allocation with NVIDIA cuOpt.
+- Enforces fully invested, long-only weights and validates the returned weights/cash before reporting.
+- Compares the optimized portfolio with an equal-weight benchmark using the blueprint's historical backtester.
+- Includes the input SHA-256, date range, universe, allocation, optimizer result, and backtest output for reproducibility.
+
+**No network data fetch, no broker connection, and no orders.** The command reads only a local CSV in the existing `date,close,symbol` format. It does not modify or execute any Telegram alerts. It fails closed if the NVIDIA solver, cuML, or the NVIDIA blueprint is unavailable; it never substitutes a CPU solver.
+
+### NVIDIA research environment
+
+cuOpt requires a supported NVIDIA GPU, Linux or WSL2, a compatible driver, and a CUDA-matched environment. Follow the official NVIDIA blueprint setup and select the matching documented extra (`cuda12` or `cuda13`); do not install an unrelated PyPI package named `portfolio_optimization`.
+
+- NVIDIA skill: https://github.com/NVIDIA/skills/tree/main/skills/portfolio-optimization
+- Blueprint: https://github.com/NVIDIA-AI-Blueprints/portfolio-optimization
+- cuOpt requirements: https://github.com/NVIDIA/cuopt
+
+The production Docker image and normal bot dependencies do **not** install CUDA, cuML, cuOpt, or the portfolio blueprint. Keep this as a dedicated GPU research environment.
+
+### Run an allocation from local data
+
+```bash
+python -m nvidia_portfolio \
+  --prices /path/to/local-prices.csv \
+  --tickers AAPL MSFT NVDA \
+  --risk-aversion 1.0 \
+  --confidence 0.95 \
+  --max-weight 1.0
+```
+
+The CSV must contain `date`, `close`, and `symbol` columns and must use the project's validated NYSE session dates and split-adjusted, dividend-unadjusted closes. Supply enough complete rows for every ticker. No sample or synthetic prices are substituted when data is missing.
+
+This feature is a portfolio-allocation research tool, not a price predictor. It does not claim alpha; assess the returned allocation with the supplied benchmark/backtest output and independent out-of-sample testing before relying on it.
