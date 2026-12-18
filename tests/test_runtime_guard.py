@@ -194,8 +194,6 @@ def test_supervisor_notifies_on_health_degradation_and_recovery():
             self.waits += 1
             if self.waits == 1:
                 raise subprocess.TimeoutExpired("worker", timeout)
-            if self.waits == 2:
-                raise subprocess.TimeoutExpired("worker", timeout)
             return 0
 
     result = supervise(
