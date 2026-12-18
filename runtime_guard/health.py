@@ -28,9 +28,13 @@ class HealthTransitions:
         previous = set(self._active)
         current_set = set(current)
         self._active = current
-        if current_set:
-            return ("degraded", current)
-        return ("recovered", tuple(sorted(previous - current_set)))
+        added = current_set - previous
+        recovered = previous - current_set
+        if added:
+            return ("degraded", tuple(sorted(added)))
+        if recovered:
+            return ("recovered", tuple(sorted(recovered)))
+        return None
 
 
 def _positive_int(env: Mapping[str, str], name: str, default: int) -> int:
