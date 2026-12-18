@@ -47,7 +47,7 @@ def parse_daily_bars(text: str, symbol: str) -> list[dict]:
         raise ForecastError("The download had no header row.")
     fields = {(name or "").strip().lower(): name for name in reader.fieldnames}
     date_key = fields.get("date")
-    close_key = fields.get("close") or fields.get("adj close")
+    close_key = fields.get("close")
     if not date_key or not close_key:
         raise ForecastError("Daily bars need Date and Close columns.")
     volume_key = fields.get("volume")
