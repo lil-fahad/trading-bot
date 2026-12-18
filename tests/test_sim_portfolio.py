@@ -108,7 +108,7 @@ class SimulateTests(unittest.TestCase):
         self.assertTrue(result.scores[0].hit)
         self.assertEqual(result.cash, Decimal("10000.00") + result.lots[0].pnl)
 
-    def test_next_close_hit_rate_differs_from_trade_win(self):
+    def test_next_close_hit_rate_matches_executable_trade_window(self):
         series = bars("AAPL", ["100", "100", "110"])
         result = simulate(
             zero_cost(fill_rule="next_close"),
@@ -312,14 +312,16 @@ class LedgerTests(unittest.TestCase):
         book.ingest_prices(series[:2])
         opened = book.advance("live")
         self.assertEqual(opened["open_trades"], 1)
-        self.assertEqual(opened["pending_signals"], 0)
-        self.assertEqual(opened["signal_hit_rate_by_horizon"]["1"]["hit_rate"], "0.00000000")
+        self.assertEqual(opened["pending_signals"], 1)
+        self.assertIsNone(opened["signal_hit_rate_by_horizon"]["1"]["hit_rate"])
         self.assertEqual(opened["closed_trades"], 0)
 
         book.ingest_prices(series[2:])
         closed = book.advance("live")
         self.assertEqual(closed["closed_trades"], 1)
         self.assertEqual(closed["open_trades"], 0)
+        self.assertEqual(closed["pending_signals"], 0)
+        self.assertEqual(closed["signal_hit_rate_by_horizon"]["1"]["hit_rate"], "1.00000000")
         self.assertEqual(Decimal(closed["equity"]), Decimal("12000.00"))
         self.assertEqual(book.record_signals("live", [forecast]), 0)
         repeated = book.advance("live")
