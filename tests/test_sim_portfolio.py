@@ -670,5 +670,30 @@ class CorporateActionAccountingTests(unittest.TestCase):
         self.assertEqual(result.scores[0].status, "rejected")
 
 
+    def test_forecast_context_is_split_adjusted_using_only_observed_prefix(self):
+        from types import SimpleNamespace
+        from sim_portfolio.pretrained import PretrainedForecastForecaster
+
+        sessions = nyse_sessions(date(2024, 1, 2), date(2024, 2, 1))
+        values = ["100", "101", "102", "103", "50", "51", "52", "53"]
+        series = [
+            PriceBar(day, Decimal(value), "NVDA",
+                     split_ratio=Decimal("2") if index == 4 else Decimal("1"))
+            for index, (day, value) in enumerate(zip(sessions, values))
+        ]
+        captured = []
+
+        def fake_forecast(prices, horizon, **_kwargs):
+            captured.extend(prices)
+            return SimpleNamespace(
+                horizon=horizon, confidence=Decimal("0.8"),
+                expected_return=Decimal("0.01"), model_id="test-model", signal="up",
+            )
+
+        forecaster = PretrainedForecastForecaster(enabled=True, forecast_fn=fake_forecast)
+        forecaster.forecast("NVDA", series)
+        self.assertEqual(captured, [50.0, 50.5, 51.0, 51.5, 50.0, 51.0, 52.0, 53.0])
+
+
 if __name__ == "__main__":
     unittest.main()
