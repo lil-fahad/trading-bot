@@ -10,9 +10,11 @@ sessions after entry and exits at that close.
 later. This uses the same close that formed the signal, so it is optimistic
 and exists only for comparison.
 
-Signal hit rate uses a different window from the trade. A hit compares the
-close on ``as_of`` with the close ``horizon`` sessions after ``as_of``, before
-fees and slippage. Trade P/L uses the fill prices and costs.
+Signal direction accuracy uses the same entry and exit closes as the trade:
+for ``next_close``, entry is the next session close and exit is ``horizon``
+sessions after entry; for ``signal_close``, entry is the ``as_of`` close and
+exit is ``horizon`` sessions later. Direction accuracy is before costs; trade
+P/L uses adverse fill prices, fees, slippage, and applicable dividends.
 
 Dates are NYSE session dates in America/New_York. No function in this module
 reads the network or submits an order.
@@ -291,12 +293,13 @@ def simulate(config: SimConfig, bars: list[PriceBar], signals: list[ForecastSign
             scores[signal.signal_id] = SignalScore(signal.signal_id, "recorded", None, None, None)
             continue
         origin = lookup[signal.as_of]
-        target = origin + signal.horizon
+        entry_index = origin + 1 if config.fill_rule == FILL_NEXT_CLOSE else origin
+        exit_index = entry_index + signal.horizon
         hit: bool | None = None
         actual: Decimal | None = None
-        if target < len(series):
-            start_close = series[origin].close
-            end_close = series[target].close
+        if entry_index < len(series) and exit_index < len(series):
+            start_close = series[entry_index].close
+            end_close = series[exit_index].close
             actual = (end_close / start_close) - Decimal("1")
             if signal.direction == "long":
                 hit = actual > 0
@@ -305,8 +308,6 @@ def simulate(config: SimConfig, bars: list[PriceBar], signals: list[ForecastSign
         if signal.direction == "flat":
             scores[signal.signal_id] = SignalScore(signal.signal_id, "flat", None, actual, None)
             continue
-        entry_index = origin + 1 if config.fill_rule == FILL_NEXT_CLOSE else origin
-        exit_index = entry_index + signal.horizon
         plans.append(
             _Plan(
                 signal=signal,
