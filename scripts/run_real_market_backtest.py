@@ -112,7 +112,7 @@ def run_symbol(args, symbol: str, start_date: date, end_date: date, output: Path
         "symbol": symbol,
         "source": args.source,
         "currency": "USD",
-        "adjustment_policy": "raw_close_plus_explicit_corporate_actions" if args.source == "yfinance" else "provider_defined_raw_close",
+        "adjustment_policy": "raw_close_plus_explicit_corporate_actions",
         "corporate_actions": "dividends credited/debited and split ratios applied to held quantities",
         "short_positions_enabled": False,
         "short_borrow_cost_policy": "short positions disabled until reliable borrow-fee data is available",
@@ -142,7 +142,7 @@ def run_symbol(args, symbol: str, start_date: date, end_date: date, output: Path
 def main() -> int:
     parser = argparse.ArgumentParser(description="Costed real-market walk-forward paper backtest; no live trading.")
     parser.add_argument("--symbols", nargs="+", default=["AAPL", "MSFT", "NVDA", "SPY"])
-    parser.add_argument("--source", choices=["yfinance", "stooq"], default="yfinance")
+    parser.add_argument("--source", choices=["yfinance"], default="yfinance")
     parser.add_argument("--years", type=int, default=5)
     parser.add_argument("--start-date", type=date.fromisoformat)
     parser.add_argument("--model", choices=["chronos-bolt-tiny", "timesfm-2.5"], default="chronos-bolt-tiny")
