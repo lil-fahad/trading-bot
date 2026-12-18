@@ -24,6 +24,9 @@ for p in parts:
     p.unlink()
 PY
 
+# Overlay the reviewable package so adapter fixes are the single runtime source of truth.
+COPY pretrained_forecast /app/pretrained_forecast
+
 RUN pip install --no-cache-dir -r requirements.lock \
  && useradd --uid 10001 --create-home --shell /usr/sbin/nologin bot \
  && mkdir -p /data \
