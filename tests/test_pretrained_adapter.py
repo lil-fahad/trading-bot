@@ -124,6 +124,7 @@ def test_invalid_model_output_is_rejected():
     "kwargs",
     [
         {"horizon": 0},
+        {"horizon": 64},
         {"horizon": 65},
         {"threshold": Decimal("-0.01")},
         {"min_confidence": Decimal("1.1")},
