@@ -123,8 +123,10 @@ def _storage_issues(env: Mapping[str, str], data_dir: Path, disk_usage: Callable
 
 def _price_issues(env: Mapping[str, str], now: float) -> list[str]:
     enabled = str(env.get("ALERTS_ENABLED", "false")).strip().lower()
-    if enabled not in {"1", "true", "yes", "on"}:
+    if enabled in {"0", "false", "no", "off", ""}:
         return []
+    if enabled not in {"1", "true", "yes", "on"}:
+        return ["health_config_invalid"]
     raw_symbols = str(env.get("ALERTS_WATCHLIST", "")).strip()
     symbols = tuple(dict.fromkeys(part.strip().upper() for part in raw_symbols.split(",") if part.strip()))
     if not symbols:
