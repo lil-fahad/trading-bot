@@ -18,7 +18,7 @@ def test_preflight_rejects_missing_telegram_credentials(tmp_path):
         validate_environment({}, tmp_path)
 
 
-@pytest.mark.parametrize("chat_id", ["0", "-1", "not-a-number", str(2**53)])
+@pytest.mark.parametrize("chat_id", ["0", "-1", "+12345", "not-a-number", str(2**53)])
 def test_preflight_rejects_invalid_owner_chat_id(tmp_path, chat_id):
     env = {"TELEGRAM_BOT_TOKEN": TOKEN, "TELEGRAM_OWNER_CHAT_ID": chat_id}
     with pytest.raises(ValueError, match="TELEGRAM_OWNER_CHAT_ID"):
@@ -119,3 +119,49 @@ def test_notification_failure_does_not_break_worker_recovery():
         notifier=lambda *_: (_ for _ in ()).throw(RuntimeError("telegram unavailable")),
     )
     assert result == 0
+
+def test_preflight_rejects_missing_persistent_directory(tmp_path):
+    env = {"TELEGRAM_BOT_TOKEN": TOKEN, "TELEGRAM_OWNER_CHAT_ID": "12345"}
+    with pytest.raises(ValueError, match="Persistent data directory"):
+        validate_environment(env, tmp_path / "missing")
+
+
+def test_sigterm_is_forwarded_and_does_not_restart_worker(monkeypatch):
+    import signal
+    import runtime_guard.supervisor as supervisor_module
+
+    handlers = {}
+    forwarded = []
+
+    monkeypatch.setattr(supervisor_module.signal, "getsignal", lambda sig: None)
+    monkeypatch.setattr(
+        supervisor_module.signal,
+        "signal",
+        lambda sig, handler: handlers.__setitem__(sig, handler),
+    )
+
+    class FakeProcess:
+        returncode = -signal.SIGTERM
+
+        def wait(self):
+            handlers[signal.SIGTERM](signal.SIGTERM, None)
+            return self.returncode
+
+        def poll(self):
+            return None
+
+        def send_signal(self, sig):
+            forwarded.append(sig)
+
+    calls = []
+    result = supervise(
+        ["python", "-m", "telegram_bridge.worker"],
+        {"TELEGRAM_BOT_TOKEN": TOKEN, "TELEGRAM_OWNER_CHAT_ID": "12345"},
+        process_factory=lambda *args, **kwargs: (calls.append(args) or FakeProcess()),
+        sleeper=lambda _: pytest.fail("shutdown must not restart the worker"),
+        notifier=lambda *_: pytest.fail("intentional shutdown must not alert"),
+    )
+
+    assert result == 128 + signal.SIGTERM
+    assert forwarded == [signal.SIGTERM]
+    assert len(calls) == 1
