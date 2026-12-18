@@ -173,3 +173,13 @@ def test_healthcheck_refuses_insecure_ai_endpoint(tmp_path):
         urlopen=healthy_urlopen,
     )
     assert "ai_api_unreachable" in issues
+
+
+def test_healthcheck_flags_misspelled_alerts_enabled(tmp_path):
+    env = base_env() | {"ALERTS_ENABLED": "tru"}
+    issues = check_health(
+        env, tmp_path,
+        disk_usage=lambda _: SimpleNamespace(free=2 * 1024**3),
+        urlopen=healthy_urlopen,
+    )
+    assert "health_config_invalid" in issues
