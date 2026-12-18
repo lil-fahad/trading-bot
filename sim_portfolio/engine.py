@@ -346,15 +346,9 @@ def simulate(config: SimConfig, bars: list[PriceBar], signals: list[ForecastSign
             action_bar = next((bar for bar in grouped[symbol] if bar.date == day), None)
             if action_bar is None:
                 continue
-            ratio = action_bar.split_ratio
-            if ratio != Decimal("1"):
-                for lot in open_lots:
-                    if lot.symbol == symbol:
-                        lot.qty *= ratio
-                        lot.entry_close /= ratio
-                        lot.entry_fill /= ratio
-                if day != dates[0] and symbol in benchmark_shares:
-                    benchmark_shares[symbol] *= ratio
+            # The simulator contract uses split-adjusted closes. Yahoo Finance
+            # already restates historical Close and per-share dividends for splits;
+            # applying this metadata ratio to quantity again would double-count it.
             if action_bar.dividend:
                 for lot in open_lots:
                     if lot.symbol == symbol:
