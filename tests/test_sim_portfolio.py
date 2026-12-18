@@ -695,16 +695,21 @@ class CorporateActionAccountingTests(unittest.TestCase):
         ]
         captured = []
 
+        requested_horizons = []
+
         def fake_forecast(prices, horizon, **_kwargs):
             captured.extend(prices)
+            requested_horizons.append(horizon)
             return SimpleNamespace(
                 horizon=horizon, confidence=Decimal("0.8"),
                 expected_return=Decimal("0.01"), model_id="test-model", signal="up",
             )
 
         forecaster = PretrainedForecastForecaster(enabled=True, forecast_fn=fake_forecast)
-        forecaster.forecast("NVDA", series)
+        emitted = forecaster.forecast("NVDA", series)
         self.assertEqual(captured, [50.0, 50.5, 51.0, 51.5, 50.0, 51.0, 52.0, 53.0])
+        self.assertEqual(requested_horizons, [6])
+        self.assertEqual(emitted.horizon, 5)
 
 
     def test_replay_persists_corporate_actions_through_sqlite(self):
