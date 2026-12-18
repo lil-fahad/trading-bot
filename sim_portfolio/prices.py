@@ -49,6 +49,8 @@ class PriceBar:
     date: date
     close: Decimal
     symbol: str
+    dividend: Decimal = Decimal("0")
+    split_ratio: Decimal = Decimal("1")
 
     def __post_init__(self) -> None:
         day = _date(self.date)
@@ -56,10 +58,18 @@ class PriceBar:
         if close <= 0:
             raise SimPortfolioError("Prices must be positive.")
         symbol = normalize_symbol(self.symbol)
+        dividend = _decimal(self.dividend, "dividend")
+        split_ratio = _decimal(self.split_ratio, "split_ratio")
+        if dividend < 0:
+            raise SimPortfolioError("Dividends cannot be negative.")
+        if split_ratio <= 0:
+            raise SimPortfolioError("Split ratios must be positive.")
         day = require_nyse_session(day, what="Price date")
         object.__setattr__(self, "date", day)
         object.__setattr__(self, "close", close)
         object.__setattr__(self, "symbol", symbol)
+        object.__setattr__(self, "dividend", dividend)
+        object.__setattr__(self, "split_ratio", split_ratio)
 
 
 def load_prices_csv(path: Path, symbol: str | None = None) -> list[PriceBar]:
@@ -90,7 +100,9 @@ def load_prices_csv(path: Path, symbol: str | None = None) -> list[PriceBar]:
                 if not row or not (row.get("date") or "").strip():
                     continue
                 bar_symbol = (row.get("symbol") or default_symbol or "").strip()
-                bar = PriceBar(date=row["date"], close=row["close"], symbol=bar_symbol)
+                bar = PriceBar(date=row["date"], close=row["close"], symbol=bar_symbol,
+                               dividend=row.get("dividend") or "0",
+                               split_ratio=row.get("split_ratio") or "1")
                 key = (bar.symbol, bar.date)
                 if key in seen:
                     raise SimPortfolioError(f"Duplicate price row for {bar.symbol} on {bar.date.isoformat()}.")
