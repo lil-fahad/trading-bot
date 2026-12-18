@@ -642,10 +642,10 @@ class NyseCalendarTests(unittest.TestCase):
 
 
 class CorporateActionAccountingTests(unittest.TestCase):
-    def test_split_and_dividend_are_accounted_for_using_raw_closes(self):
+    def test_split_metadata_does_not_double_adjust_split_adjusted_closes(self):
         sessions = nyse_sessions(date(2024, 1, 2), date(2024, 1, 10))
         series = [
-            PriceBar(sessions[0], Decimal("100"), "AAPL"),
+            PriceBar(sessions[0], Decimal("50"), "AAPL"),
             PriceBar(sessions[1], Decimal("50"), "AAPL", dividend=Decimal("1"), split_ratio=Decimal("2")),
             PriceBar(sessions[2], Decimal("55"), "AAPL"),
         ]
@@ -672,12 +672,12 @@ class CorporateActionAccountingTests(unittest.TestCase):
         self.assertEqual(result.scores[0].status, "rejected")
 
 
-    def test_forecast_context_is_split_adjusted_using_only_observed_prefix(self):
+    def test_forecast_context_keeps_provider_split_adjusted_history_unchanged(self):
         from types import SimpleNamespace
         from sim_portfolio.pretrained import PretrainedForecastForecaster
 
         sessions = nyse_sessions(date(2024, 1, 2), date(2024, 2, 1))
-        values = ["100", "101", "102", "103", "50", "51", "52", "53"]
+        values = ["50", "50.5", "51", "51.5", "50", "51", "52", "53"]
         series = [
             PriceBar(day, Decimal(value), "NVDA",
                      split_ratio=Decimal("2") if index == 4 else Decimal("1"))
@@ -703,7 +703,7 @@ class CorporateActionAccountingTests(unittest.TestCase):
 
         sessions = nyse_sessions(date(2024, 1, 2), date(2024, 1, 10))
         series = [
-            PriceBar(sessions[0], Decimal("100"), "AAPL"),
+            PriceBar(sessions[0], Decimal("50"), "AAPL"),
             PriceBar(sessions[1], Decimal("50"), "AAPL", dividend=Decimal("1"), split_ratio=Decimal("2")),
             PriceBar(sessions[2], Decimal("55"), "AAPL"),
         ]
