@@ -314,3 +314,22 @@ uvicorn quant_stack.asgi:app_factory --factory
 ```
 
 Paper replay is enabled separately with `QUANT_PAPER_ENABLED=true`. The API never starts a nested event loop, never downloads model weights at startup, and never supports live execution. Keep all flags false in the deployed Telegram worker.
+
+
+## Free pretrained model research
+
+The optional offline walk-forward evaluator can compare three open pretrained time-series models against the naive last-close baseline:
+
+- Amazon Chronos-Bolt Tiny — Apache-2.0, small model suitable for CPU experiments.
+- Google TimesFM 2.5 (200M) — Apache-2.0, larger model; use a machine with sufficient memory.
+- IBM Granite TTM R2 — Apache-2.0, sub-million-parameter TinyTimeMixer; an additional point-forecast challenger for daily equity closes.
+
+Chronos and TimesFM use the existing quantile forecast adapters. Granite TTM is deliberately wired as an **evaluation-only point-forecast challenger**; it is not silently converted into a probabilistic confidence score or a BUY/SELL signal. All candidates are scored on the same walk-forward price prefixes and compared with the naive baseline. A model is skipped when its optional package or locally cached weights are unavailable.
+
+Install the optional Granite research dependency separately (not in the production bot image):
+
+```bash
+python -m pip install -r requirements-granite-ttm.txt
+```
+
+Cache its weights explicitly in the configured model cache before running offline evaluation, or use the evaluator's explicit download option. The normal bot image does not install or load Granite, and this addition does not enable trading, send orders, or alter the existing paper-only confirmation flow. Review the model card and its Apache-2.0 license at https://huggingface.co/ibm-granite/granite-timeseries-ttm-r2.
