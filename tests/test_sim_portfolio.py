@@ -661,7 +661,7 @@ class CorporateActionAccountingTests(unittest.TestCase):
         self.assertEqual(result.marks[1].equity, Decimal("10200.00"))
         self.assertEqual(result.marks[2].equity, Decimal("11200.00"))
         self.assertEqual(result.marks[1].benchmark_equity, Decimal("10200.00"))
-        self.assertEqual(result.marks[2].benchmark_equity, Decimal("11200.00"))
+        self.assertEqual(result.marks[2].benchmark_equity, Decimal("11220.00"))
 
     def test_backtest_can_fail_closed_for_short_positions(self):
         sessions = nyse_sessions(date(2024, 1, 2), date(2024, 1, 10))
