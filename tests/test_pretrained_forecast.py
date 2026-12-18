@@ -362,9 +362,13 @@ def test_package_has_no_trade_calls():
 def test_archive_matches_reviewable_package():
     source = Path(os.environ.get("AI_TEST_SOURCE", "/tmp/trading-bot-pytest-src"))
     packed = source / "pretrained_forecast"
+    # us_data.py is a research-only provider adapter kept outside the packaged Telegram runtime.
+    # Its reviewable implementation is tested separately in tests/test_us_data.py.
     live = {path.relative_to(ROOT / "pretrained_forecast").as_posix(): path.read_bytes()
-            for path in (ROOT / "pretrained_forecast").rglob("*.py")}
-    archived = {path.relative_to(packed).as_posix(): path.read_bytes() for path in packed.rglob("*.py")}
+            for path in (ROOT / "pretrained_forecast").rglob("*.py")
+            if path.name != "us_data.py"}
+    archived = {path.relative_to(packed).as_posix(): path.read_bytes()
+                for path in packed.rglob("*.py") if path.name != "us_data.py"}
     assert archived == live
 
 

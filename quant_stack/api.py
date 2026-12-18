@@ -16,7 +16,7 @@ def create_app(service, *, flags: FeatureFlags | None = None):
         raise FeatureDisabledError("QUANT_API_ENABLED is false.")
 
     try:
-        from fastapi import FastAPI, HTTPException, Request
+        from fastapi import FastAPI, HTTPException
     except ImportError as exc:
         raise OptionalDependencyError(
             "FastAPI is optional. Install requirements-quant-api.txt to run the Quant API."
@@ -40,7 +40,7 @@ def create_app(service, *, flags: FeatureFlags | None = None):
         }
 
     @app.post("/runs")
-    async def create_run(payload: dict, request: Request):
+    async def create_run(payload: dict):
         try:
             run_request = QuantRunRequest(
                 symbol=payload["symbol"],
@@ -52,7 +52,7 @@ def create_app(service, *, flags: FeatureFlags | None = None):
         except (KeyError, TypeError, ValueError, QuantStackError) as exc:
             raise HTTPException(status_code=422, detail="Invalid Quant run request.") from exc
         try:
-            result = await asyncio.to_thread(request.app.state.quant_service.run, run_request)
+            result = await asyncio.to_thread(service.run, run_request)
         except FeatureDisabledError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
         except QuantStackError as exc:
