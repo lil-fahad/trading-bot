@@ -120,6 +120,23 @@ jobs:
           TELEGRAM_BOT_USERNAME: ${{ secrets.TELEGRAM_BOT_USERNAME }}
           OPTIONS_MODELS_ENABLED: ${{ secrets.OPTIONS_MODELS_ENABLED }}
           OPTIONS_MODEL_DEVICE: ${{ secrets.OPTIONS_MODEL_DEVICE }}
+          ALERTS_ENABLED: ${{ secrets.ALERTS_ENABLED }}
+          ALERTS_WATCHLIST: ${{ secrets.ALERTS_WATCHLIST }}
+          ALERTS_NYSE_HOURS_ONLY: ${{ secrets.ALERTS_NYSE_HOURS_ONLY }}
+          ALERTS_HORIZON: ${{ secrets.ALERTS_HORIZON }}
+          ALERTS_INTERVAL_SECONDS: ${{ secrets.ALERTS_INTERVAL_SECONDS }}
+          ALERTS_BUY_RETURN_THRESHOLD: ${{ secrets.ALERTS_BUY_RETURN_THRESHOLD }}
+          ALERTS_SELL_RETURN_THRESHOLD: ${{ secrets.ALERTS_SELL_RETURN_THRESHOLD }}
+          ALERTS_MIN_CONFIDENCE: ${{ secrets.ALERTS_MIN_CONFIDENCE }}
+          ALERTS_COOLDOWN_SECONDS: ${{ secrets.ALERTS_COOLDOWN_SECONDS }}
+          ALERTS_LOW_QUANTILE: ${{ secrets.ALERTS_LOW_QUANTILE }}
+          ALERTS_HIGH_QUANTILE: ${{ secrets.ALERTS_HIGH_QUANTILE }}
+          ALERTS_PRICE_CSV_DIR: ${{ secrets.ALERTS_PRICE_CSV_DIR }}
+          ALERTS_CHRONOS_MODEL: ${{ secrets.ALERTS_CHRONOS_MODEL }}
+          PRETRAINED_FORECAST_ENABLED: ${{ secrets.PRETRAINED_FORECAST_ENABLED }}
+          PRETRAINED_FORECAST_DEVICE: ${{ secrets.PRETRAINED_FORECAST_DEVICE }}
+          PRETRAINED_FORECAST_MODEL: ${{ secrets.PRETRAINED_FORECAST_MODEL }}
+          PRETRAINED_FORECAST_CACHE_DIR: ${{ secrets.PRETRAINED_FORECAST_CACHE_DIR }}
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           IMAGE: ghcr.io/lil-fahad/trading-bot:${{ github.sha }}
         run: |
@@ -168,6 +185,23 @@ jobs:
           if [ -n "$TELEGRAM_BOT_USERNAME" ]; then write_line TELEGRAM_BOT_USERNAME "$TELEGRAM_BOT_USERNAME"; fi
           if [ -n "$OPTIONS_MODELS_ENABLED" ]; then write_line OPTIONS_MODELS_ENABLED "$OPTIONS_MODELS_ENABLED"; fi
           if [ -n "$OPTIONS_MODEL_DEVICE" ]; then write_line OPTIONS_MODEL_DEVICE "$OPTIONS_MODEL_DEVICE"; fi
+          if [ -n "$ALERTS_ENABLED" ]; then write_line ALERTS_ENABLED "$ALERTS_ENABLED"; fi
+          if [ -n "$ALERTS_WATCHLIST" ]; then write_line ALERTS_WATCHLIST "$ALERTS_WATCHLIST"; fi
+          if [ -n "$ALERTS_NYSE_HOURS_ONLY" ]; then write_line ALERTS_NYSE_HOURS_ONLY "$ALERTS_NYSE_HOURS_ONLY"; fi
+          if [ -n "$ALERTS_HORIZON" ]; then write_line ALERTS_HORIZON "$ALERTS_HORIZON"; fi
+          if [ -n "$ALERTS_INTERVAL_SECONDS" ]; then write_line ALERTS_INTERVAL_SECONDS "$ALERTS_INTERVAL_SECONDS"; fi
+          if [ -n "$ALERTS_BUY_RETURN_THRESHOLD" ]; then write_line ALERTS_BUY_RETURN_THRESHOLD "$ALERTS_BUY_RETURN_THRESHOLD"; fi
+          if [ -n "$ALERTS_SELL_RETURN_THRESHOLD" ]; then write_line ALERTS_SELL_RETURN_THRESHOLD "$ALERTS_SELL_RETURN_THRESHOLD"; fi
+          if [ -n "$ALERTS_MIN_CONFIDENCE" ]; then write_line ALERTS_MIN_CONFIDENCE "$ALERTS_MIN_CONFIDENCE"; fi
+          if [ -n "$ALERTS_COOLDOWN_SECONDS" ]; then write_line ALERTS_COOLDOWN_SECONDS "$ALERTS_COOLDOWN_SECONDS"; fi
+          if [ -n "$ALERTS_LOW_QUANTILE" ]; then write_line ALERTS_LOW_QUANTILE "$ALERTS_LOW_QUANTILE"; fi
+          if [ -n "$ALERTS_HIGH_QUANTILE" ]; then write_line ALERTS_HIGH_QUANTILE "$ALERTS_HIGH_QUANTILE"; fi
+          if [ -n "$ALERTS_PRICE_CSV_DIR" ]; then write_line ALERTS_PRICE_CSV_DIR "$ALERTS_PRICE_CSV_DIR"; fi
+          if [ -n "$ALERTS_CHRONOS_MODEL" ]; then write_line ALERTS_CHRONOS_MODEL "$ALERTS_CHRONOS_MODEL"; fi
+          if [ -n "$PRETRAINED_FORECAST_ENABLED" ]; then write_line PRETRAINED_FORECAST_ENABLED "$PRETRAINED_FORECAST_ENABLED"; fi
+          if [ -n "$PRETRAINED_FORECAST_DEVICE" ]; then write_line PRETRAINED_FORECAST_DEVICE "$PRETRAINED_FORECAST_DEVICE"; fi
+          if [ -n "$PRETRAINED_FORECAST_MODEL" ]; then write_line PRETRAINED_FORECAST_MODEL "$PRETRAINED_FORECAST_MODEL"; fi
+          if [ -n "$PRETRAINED_FORECAST_CACHE_DIR" ]; then write_line PRETRAINED_FORECAST_CACHE_DIR "$PRETRAINED_FORECAST_CACHE_DIR"; fi
           write_line TRADING_BOT_IMAGE "$IMAGE"
 
           scp -i "$HOME/.ssh/id_deploy" -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
