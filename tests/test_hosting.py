@@ -39,6 +39,14 @@ def test_workflow_builds_ghcr_and_keeps_deploy_off():
     assert "PRETRAINED_FORECAST_ENABLED" in workflow
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     example = (ROOT / ".env.example").read_text(encoding="utf-8")
+    example_values = {
+        key.strip(): value.strip()
+        for line in example.splitlines()
+        if line.strip() and not line.lstrip().startswith("#") and "=" in line
+        for key, value in [line.split("=", 1)]
+    }
+    for key in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_OWNER_CHAT_ID", "AI_API_KEY", "GEMINI_API_KEY"):
+        assert example_values.get(key, "") == ""
     assert "gemini-flash-lite-latest" in readme
     assert "gemini-3.5-flash-lite" in readme
     assert "https://generativelanguage.googleapis.com/v1beta/openai/" in readme
