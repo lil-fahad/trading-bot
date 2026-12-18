@@ -45,10 +45,9 @@ def validate_environment(env: Mapping[str, str], data_dir: Path) -> None:
         raise ValueError("TELEGRAM_BOT_TOKEN is missing or malformed")
 
     raw_owner = str(env.get("TELEGRAM_OWNER_CHAT_ID", "")).strip()
-    try:
-        owner = int(raw_owner)
-    except (TypeError, ValueError):
-        raise ValueError("TELEGRAM_OWNER_CHAT_ID must be a positive integer") from None
+    if not raw_owner.isdigit():
+        raise ValueError("TELEGRAM_OWNER_CHAT_ID must be a positive integer")
+    owner = int(raw_owner)
     if owner <= 0 or owner >= 2**53:
         raise ValueError("TELEGRAM_OWNER_CHAT_ID must be a positive integer")
 
