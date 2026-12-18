@@ -1,0 +1,70 @@
+name: Telegram temporary session
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: telegram-temporary-session
+  cancel-in-progress: false
+
+jobs:
+  telegram-session:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_OWNER_CHAT_ID: ${{ secrets.TELEGRAM_OWNER_CHAT_ID }}
+      BRIDGE_CONFIG: /data/config.json
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Prepare temporary source and runtime
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import base64, pathlib, tarfile
+          root = pathlib.Path(".")
+          parts = sorted(root.glob("source.part.*"))
+          if [part.name for part in parts] != [f"source.part.{i:02d}" for i in range(15)]:
+              raise SystemExit("The checked-in source archive parts are incomplete.")
+          encoded = "".join(part.read_text().strip() for part in parts)
+          raw = base64.b64decode(encoded, validate=True)
+          dest = pathlib.Path("/tmp/telegram-session-src")
+          dest.mkdir(parents=True, exist_ok=True)
+          archive = dest / "source.tar.gz"
+          archive.write_bytes(raw)
+          with tarfile.open(archive, "r:gz") as handle:
+              handle.extractall(dest, filter="data")
+          PY
+          python -m pip install --disable-pip-version-check -r /tmp/telegram-session-src/requirements.lock
+          sudo mkdir -p /data
+          sudo chown "$(id -u):$(id -g)" /data
+
+      - name: Validate required settings
+        run: |
+          if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_OWNER_CHAT_ID" ]; then
+            echo "Configure TELEGRAM_BOT_TOKEN and TELEGRAM_OWNER_CHAT_ID as repository Actions secrets." >&2
+            exit 1
+          fi
+
+      - name: Run Telegram polling for up to five minutes
+        run: |
+          set +e
+          PYTHONPATH=/tmp/telegram-session-src \
+            timeout --signal=INT --kill-after=15s 5m \
+            python -m telegram_bridge.worker
+          status=$?
+          set -e
+          if [ "$status" -eq 124 ]; then
+            echo "The temporary Telegram session reached its five-minute limit."
+            exit 0
+          fi
+          exit "$status"

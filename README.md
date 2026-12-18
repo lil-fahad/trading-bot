@@ -88,6 +88,10 @@ The job writes `/opt/trading-bot/.env` with mode `600`, pulls the image, and run
 
 On the VM, install Docker Engine and the Compose plugin, put the deploy user in the `docker` group, and leave inbound ports closed. The bot only needs outbound HTTPS to Telegram, `generativelanguage.googleapis.com`, and the Sahm host if you use it. Remove any Telegram webhook so long polling can run.
 
+### Temporary Telegram session through GitHub Actions
+
+For occasional use without a VM, `.github/workflows/telegram-session.yml` can be started manually from the Actions tab. Add `TELEGRAM_BOT_TOKEN` and `TELEGRAM_OWNER_CHAT_ID` as repository Actions secrets, then run **Telegram temporary session**. It polls for at most five minutes and then stops; start another run when needed. This is not a continuously available bot: the runner and its SQLite state are temporary, so paper positions and chat history do not persist between sessions. For continuous use, deploy to an always-on host instead.
+
 The Sahm client stays an optional read-only data plug-in. Import `telegram_bridge.sahm_client.SahmClient` as before. `QuoteClient` is an alias of that class. Sahm calls do not place orders and do not change the market.
 
 The service `fahad-options-ai` on Railway currently builds `lil-fahad/Fahad`, branch `railway-options-ai-v6`, folder `telegram-options-ai-v6`. That tree is not this repo. Merging here does not change that Railway service. To run this version, use the image above on the Oracle VM (or point a different host at this Dockerfile). This change does not modify `lil-fahad/Fahad`.
