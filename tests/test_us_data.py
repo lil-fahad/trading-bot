@@ -18,7 +18,7 @@ class FakeFrame:
         ]
 
 
-def test_yfinance_adapter_uses_requested_range_and_raw_closes(monkeypatch):
+def test_yfinance_adapter_uses_requested_range_and_split_adjusted_closes(monkeypatch):
     calls = []
 
     class FakeTicker:
@@ -71,12 +71,12 @@ class CorporateActionFrame:
 
     def iterrows(self):
         return [
-            (date(2026, 12, 15), {"Close": 100.0, "Volume": 1000, "Dividends": 0.0, "Stock Splits": 0.0}),
+            (date(2026, 12, 15), {"Close": 49.0, "Volume": 1000, "Dividends": 0.0, "Stock Splits": 0.0}),
             (date(2026, 12, 16), {"Close": 49.0, "Volume": 1200, "Dividends": 1.0, "Stock Splits": 2.0}),
         ]
 
 
-def test_yfinance_uses_raw_execution_close_and_preserves_corporate_actions(monkeypatch):
+def test_yfinance_preserves_split_adjusted_close_and_corporate_actions(monkeypatch):
     calls = []
 
     class FakeTicker:
@@ -92,7 +92,7 @@ def test_yfinance_uses_raw_execution_close_and_preserves_corporate_actions(monke
 
     assert calls[1][1]["auto_adjust"] is False
     assert calls[1][1]["actions"] is True
-    assert rows[0]["close"] == "100"
+    assert rows[0]["close"] == "49"
     assert rows[1]["close"] == "49"
     assert rows[1]["dividend"] == "1"
     assert rows[1]["split_ratio"] == "2"
