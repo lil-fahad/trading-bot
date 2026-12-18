@@ -20,6 +20,7 @@ sys.path.insert(0, str(REPOSITORY_ROOT))
 from pretrained_forecast.us_data import fetch_us_daily, write_bars_csv
 from sim_portfolio import PretrainedForecastForecaster, SimConfig, SimulatedPortfolio, load_prices_csv
 from sim_portfolio.market import nyse_sessions
+from pretrained_forecast.settings import MAX_HORIZON
 
 
 def trade_statistics(path: Path) -> dict:
@@ -161,8 +162,8 @@ def main() -> int:
 
     if args.years < 1 or args.years > 10:
         parser.error("--years must be between 1 and 10")
-    if args.horizon < 1 or args.horizon > 64:
-        parser.error("--horizon must be between 1 and 64")
+    if args.horizon < 1 or args.horizon >= MAX_HORIZON:
+        parser.error(f"--horizon must be between 1 and {MAX_HORIZON - 1}; next-close execution needs one extra forecast step")
     if args.rebalance_every < 1:
         parser.error("--rebalance-every must be positive")
 
