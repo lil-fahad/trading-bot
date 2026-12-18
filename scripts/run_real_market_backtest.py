@@ -112,6 +112,7 @@ def run_symbol(args, symbol: str, start_date: date, end_date: date, output: Path
         "symbol": symbol,
         "source": args.source,
         "currency": "USD",
+        "benchmark_policy": "buy_and_hold_matched_initial_allocation; same initial capital fraction as strategy; residual cash remains uninvested",
         "adjustment_policy": "yahoo_close_split_adjusted_dividends_separate",
         "corporate_actions": "dividends credited/debited; split ratios retained as provenance because Yahoo Close is already split-adjusted",
         "short_positions_enabled": False,
