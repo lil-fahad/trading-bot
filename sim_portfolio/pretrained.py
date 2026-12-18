@@ -101,7 +101,15 @@ class PretrainedForecastForecaster:
         if predict is None:
             from pretrained_forecast.forecast import forecast as predict
 
-        prices = [float(bar.close) for bar in history]
+        # Forecast in a consistent current-share basis: apply only split events
+        # already present in this observed prefix to earlier closes. Do not
+        # dividend-adjust the model context or use any future action.
+        prices = []
+        future_split_factor = Decimal("1")
+        for bar in reversed(history):
+            prices.append(float(bar.close * future_split_factor))
+            future_split_factor *= bar.split_ratio
+        prices.reverse()
         result = predict(
             prices,
             self.horizon,
