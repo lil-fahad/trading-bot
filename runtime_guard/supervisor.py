@@ -6,10 +6,12 @@ owner-only operational notifications.
 """
 from __future__ import annotations
 
+import fcntl
 import math
 import os
 import re
 import signal
+import subprocess
 import sys
 import tempfile
 import time
@@ -18,6 +20,8 @@ import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Mapping, Sequence
+
+from .health import HealthTransitions, check_health
 
 _TOKEN = re.compile(r"[0-9]{5,16}:[A-Za-z0-9_-]{30,80}")
 MAX_RESTARTS = 3
@@ -61,6 +65,22 @@ def validate_environment(env: Mapping[str, str], data_dir: Path) -> None:
         raise ValueError("Persistent data directory is not writable") from None
 
 
+def acquire_instance_lock(data_dir: Path):
+    """Hold an advisory lock so two containers sharing /data cannot poll Telegram."""
+    lock_path = Path(data_dir) / ".telegram-worker.lock"
+    handle = lock_path.open("a+", encoding="utf-8")
+    try:
+        os.chmod(lock_path, 0o600)
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        handle.close()
+        raise RuntimeError("Another Telegram worker already owns this data directory.") from None
+    except Exception:
+        handle.close()
+        raise
+    return handle
+
+
 def notify_owner(env: Mapping[str, str], message: str) -> None:
     """Best-effort Telegram notification; never log or expose the bot token."""
     token = str(env.get("TELEGRAM_BOT_TOKEN", "")).strip()
@@ -90,13 +110,16 @@ def supervise(
     process_factory: Callable[..., object] | None = None,
     sleeper: Callable[[float], None] = time.sleep,
     notifier: Callable[[Mapping[str, str], str], None] = notify_owner,
+    healthcheck: Callable[[], Sequence[str]] | None = None,
+    health_interval_seconds: float = 60.0,
 ) -> int:
     """Run the worker and apply a finite exponential-backoff restart budget."""
     if not command:
         raise ValueError("worker command cannot be empty")
     policy = policy or RestartPolicy()
+    if not math.isfinite(health_interval_seconds) or not 5 <= health_interval_seconds <= 3600:
+        raise ValueError("health_interval_seconds must be between 5 and 3600")
     if process_factory is None:
-        import subprocess
         process_factory = subprocess.Popen
 
     stopping = False
@@ -134,7 +157,35 @@ def supervise(
         while True:
             try:
                 current_process = process_factory(list(command), env=dict(env))
-                exit_code = int(current_process.wait())
+                if healthcheck is None:
+                    exit_code = int(current_process.wait())
+                else:
+                    transitions = HealthTransitions()
+
+                    def inspect_health() -> None:
+                        try:
+                            issues = tuple(healthcheck())
+                        except Exception:
+                            issues = ("healthcheck_internal_error",)
+                        transition = transitions.observe(issues)
+                        if transition is None:
+                            return
+                        state, changed = transition
+                        details = ", ".join(changed)
+                        if state == "degraded":
+                            message = f"تنبيه استباقي: حالة البوت متدهورة ({details})."
+                        else:
+                            message = f"استعادة الخدمة: تم حل ({details})."
+                        safe_notify(message + " لم يتم تنفيذ أي تداول.")
+                        print(message, file=sys.stderr)
+
+                    inspect_health()
+                    while True:
+                        try:
+                            exit_code = int(current_process.wait(timeout=health_interval_seconds))
+                            break
+                        except subprocess.TimeoutExpired:
+                            inspect_health()
             except OSError:
                 current_process = None
                 exit_code = 127
@@ -180,12 +231,34 @@ def main() -> int:
     data_dir = config_path.parent
     try:
         validate_environment(env, data_dir)
+        instance_lock = acquire_instance_lock(data_dir)
     except ValueError as exc:
         print(f"Telegram worker preflight failed: {exc}", file=sys.stderr)
         return 78
+    except RuntimeError as exc:
+        print(f"Telegram worker refused to start: {exc}", file=sys.stderr)
+        notify_owner(env, "تنبيه أمني: تم منع تشغيل نسخة مكررة من بوت Telegram على مجلد البيانات نفسه.")
+        return 73
+
+    try:
+        interval = float(env.get("AUTOPILOT_HEALTH_INTERVAL_SECONDS", "60"))
+        if not math.isfinite(interval) or not 5 <= interval <= 3600:
+            raise ValueError
+    except ValueError:
+        print("AUTOPILOT_HEALTH_INTERVAL_SECONDS must be between 5 and 3600.", file=sys.stderr)
+        instance_lock.close()
+        return 78
 
     command = [sys.executable, "-m", "telegram_bridge.worker"]
-    return supervise(command, env)
+    try:
+        return supervise(
+            command,
+            env,
+            healthcheck=lambda: check_health(env, data_dir),
+            health_interval_seconds=interval,
+        )
+    finally:
+        instance_lock.close()
 
 
 if __name__ == "__main__":
