@@ -1,7 +1,7 @@
 from decimal import Decimal
 from pathlib import Path
 
-from scripts.run_real_market_backtest import trade_statistics
+from scripts.run_real_market_backtest import trade_statistics, validate_horizon
 from pretrained_forecast.settings import MAX_HORIZON
 
 
@@ -31,5 +31,10 @@ def test_profit_factor_is_undefined_when_no_losing_trades(tmp_path: Path):
 
 
 def test_backtest_horizon_reserves_one_model_step_for_next_close():
-    assert MAX_HORIZON == 64
-    assert MAX_HORIZON - 1 == 63
+    assert validate_horizon(MAX_HORIZON - 1) == 63
+    try:
+        validate_horizon(MAX_HORIZON)
+    except ValueError as exc:
+        assert "one extra forecast step" in str(exc)
+    else:
+        raise AssertionError("A 64-session holding horizon must be rejected.")
