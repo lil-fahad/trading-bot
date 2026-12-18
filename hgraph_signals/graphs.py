@@ -7,7 +7,7 @@ from hgraph import TS, compute_node, graph
 
 
 @compute_node
- def _classify_forecast(
+def _classify_forecast(
     expected_return: TS[float],
     confidence: TS[float],
     min_abs_return: float,
