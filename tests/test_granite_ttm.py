@@ -2,8 +2,6 @@
 from __future__ import annotations
 
 from pathlib import Path
-import sys
-from types import SimpleNamespace
 
 import pytest
 
@@ -20,10 +18,9 @@ class FakeFrame:
     def __len__(self):
         return 1
 
-    def __getitem__(self, _index):
-        return self
-
     def __getitem__(self, key):
+        if key == -1:
+            return self
         if key == "close":
             return self.values
         raise KeyError(key)
@@ -53,30 +50,28 @@ class FakeOutput:
     def __len__(self):
         return 1
 
-    def __getitem__(self, _index):
-        return self
-
     def __getitem__(self, key):
+        if key == -1:
+            return self
         if key == "close":
             return FakeSeries([101.0, 102.0, 103.0])
         raise KeyError(key)
 
 
-def test_granite_ttm_loads_lazily_and_returns_requested_point_forecast(monkeypatch):
+def test_granite_ttm_loads_lazily_and_returns_requested_point_forecast():
     calls = []
 
     def loader(cache_dir: Path, local_only: bool):
         calls.append((cache_dir, local_only))
         return FakePipeline()
 
-    monkeypatch.setitem(sys.modules, "pandas", SimpleNamespace(DataFrame=lambda data: data, bdate_range=lambda **kwargs: list(range(kwargs["periods"]))))
-    predictor = GraniteTTMPredictor("cache", loader=loader)
+    predictor = GraniteTTMPredictor("cache", loader=loader, frame_factory=lambda values: {"close": values})
     assert calls == []
     assert predictor([100.0] * 12, 2) == [101.0, 102.0]
     assert calls == [(Path("cache"), True)]
 
 
-def test_granite_ttm_rejects_invalid_context_and_horizon(monkeypatch):
+def test_granite_ttm_rejects_invalid_context_and_horizon():
     sys.modules["pandas"] = SimpleNamespace(DataFrame=lambda data: data, bdate_range=lambda **kwargs: list(range(kwargs["periods"])))
     predictor = GraniteTTMPredictor(pipeline=FakePipeline())
     with pytest.raises(ValueError, match="at least 8"):
