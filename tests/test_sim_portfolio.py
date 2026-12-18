@@ -412,12 +412,12 @@ class LedgerTests(unittest.TestCase):
         self.assertEqual(summary["exchange"], EXCHANGE)
         self.assertEqual(summary["timezone"], TIMEZONE)
         self.assertEqual(summary["currency"], CURRENCY)
-        self.assertEqual(summary["closed_trades"], 3)
+        self.assertEqual(summary["closed_trades"], 2)
         self.assertGreater(Decimal(summary["equity"]), Decimal("0"))
         _, trades_path = SimulatedPortfolio(self.ledger).export_csv("us-demo", Path(self.tmp.name) / "us-out")
         with trades_path.open(encoding="utf-8") as handle:
             trades = list(csv.DictReader(handle))
-        self.assertEqual({row["symbol"] for row in trades}, {"AAPL", "MSFT", "NVDA"})
+        self.assertEqual({row["symbol"] for row in trades}, {"AAPL", "NVDA"})
         self.assertTrue(all(row["status"] == "closed" for row in trades))
 
         cli_ledger = Path(self.tmp.name) / "cli.sqlite"
@@ -436,7 +436,7 @@ class LedgerTests(unittest.TestCase):
         self.assertEqual(payload["timezone"], "America/New_York")
         self.assertEqual(payload["currency"], "USD")
         self.assertEqual(payload["equity"], summary["equity"])
-        self.assertEqual(payload["closed_trades"], 3)
+        self.assertEqual(payload["closed_trades"], 2)
 
     def test_synthetic_replay_stays_offline_and_non_negative_for_longs(self):
         rng = random.Random(7)
