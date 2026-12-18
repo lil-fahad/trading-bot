@@ -246,3 +246,19 @@ for key in ("total_return", "benchmark_return", "excess_return",
 The first seven sessions are context-building only; the forecast model requires at least eight observed closes. This is an offline paper simulation: no broker connection, live order, or deployment is involved.
 
 Not financial advice. Forecasts and signals do not place trades, move money, or submit orders. Paper contracts in this bot still require the existing owner confirmation.
+
+
+## Isolated Quant stack
+
+The optional `quant_stack` package is a separate application layer. It defines market-history/provenance contracts, forecasting and paper-simulation ports, strict feature flags, and secret-safe telemetry. It is not imported by the Telegram worker and does not create a broker connection.
+
+All capabilities are disabled by default:
+
+- `QUANT_STACK_ENABLED=false`
+- `QUANT_API_ENABLED=false`
+- `QUANT_PAPER_ENABLED=false`
+- `QUANT_LIVE_EXECUTION_ENABLED=false` — live execution is unsupported and a true value is rejected.
+
+The optional FastAPI adapter is created only by calling `quant_stack.api.create_app` after installing `requirements-quant-api.txt`. It uses FastAPI lifespan for resource registration/cleanup and runs synchronous Quant work through `asyncio.to_thread`; it is not part of the Telegram long-polling process.
+
+The real-market paper-backtest workflow uses the separately pinned `requirements-market-data.txt` extra. Yahoo Finance is the default source for that explicit workflow, with adjusted daily closes and a recorded input hash. Stooq remains selectable manually, but no silent provider fallback occurs. Yahoo Finance data is intended for personal/research use and remains subject to the provider's terms. Missing NYSE sessions, malformed prices, and incomplete samples fail closed. No real orders or deployment are performed by these workflows.

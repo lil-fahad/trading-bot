@@ -1,13 +1,46 @@
-from datetime import date
+from datetime import date, datetime, timezone
+from decimal import Decimal
 from threading import current_thread
 
 import pytest
 
-fastapi = pytest.importorskip("fastapi")
+pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient
 
-from quant_stack import FeatureFlags, QuantRunRequest, QuantRunService
-from tests.test_quant_stack import FakeForecast, FakeMarket
+from quant_stack import (
+    DataProvenance,
+    FeatureFlags,
+    ForecastOutput,
+    MarketBar,
+    MarketHistory,
+    QuantRunRequest,
+    QuantRunService,
+)
+
+
+class FakeMarket:
+    def load(self, request):
+        bars = (
+            MarketBar(date(2026, 12, 15), Decimal("100")),
+            MarketBar(date(2026, 12, 16), Decimal("101")),
+        )
+        provenance = DataProvenance(
+            "fixture",
+            datetime.now(timezone.utc),
+            request.start,
+            request.end,
+            request.symbol,
+            "USD",
+            True,
+            len(bars),
+            "a" * 64,
+        )
+        return MarketHistory(request.symbol, bars, provenance)
+
+
+class FakeForecast:
+    def predict(self, history, horizon):
+        return ForecastOutput("fixture-model", horizon, "long", Decimal("0.02"), Decimal("0.8"))
 
 
 class ThreadCheckingService(QuantRunService):
@@ -19,12 +52,9 @@ class ThreadCheckingService(QuantRunService):
 def test_fastapi_lifespan_and_off_loop_quant_run():
     from quant_stack.api import create_app
 
-    service = ThreadCheckingService(
-        FakeMarket(),
-        FakeForecast(),
-        flags=FeatureFlags(quant_stack_enabled=True, quant_api_enabled=True),
-    )
-    app = create_app(service, flags=FeatureFlags(quant_stack_enabled=True, quant_api_enabled=True))
+    flags = FeatureFlags(quant_stack_enabled=True, quant_api_enabled=True)
+    service = ThreadCheckingService(FakeMarket(), FakeForecast(), flags=flags)
+    app = create_app(service, flags=flags)
 
     with TestClient(app) as client:
         assert app.state.quant_service is service
