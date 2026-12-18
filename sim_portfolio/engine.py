@@ -529,14 +529,16 @@ def _benchmark_holdings(config: SimConfig, symbols: list[str], grouped, ffill, s
     available = [symbol for symbol in symbols if ffill[symbol](start) is not None and start in {bar.date for bar in grouped[symbol]}]
     if not available:
         return {}, config.starting_cash
+    symbol_count = Decimal(len(available))
     if config.sizing == SIZING_FRACTION:
-        allocation_fraction = min(config.fraction, config.max_gross_fraction)
+        per_symbol_fraction = config.fraction
     else:
-        allocation_fraction = min(config.fixed_notional / config.starting_cash, config.max_gross_fraction)
-    # Compare against a buy-and-hold portfolio with the same initial capital
-    # allocation as the strategy, leaving the same unallocated cash idle.
+        per_symbol_fraction = config.fixed_notional / config.starting_cash
+    # The simulator sizes each symbol independently, subject to the portfolio
+    # gross-exposure cap. Match that aggregate initial exposure in buy-and-hold.
+    allocation_fraction = min(per_symbol_fraction * symbol_count, config.max_gross_fraction)
     allocated_capital = money(config.starting_cash * allocation_fraction)
-    budget = allocated_capital / Decimal(len(available))
+    budget = allocated_capital / symbol_count
     fee_rate = config.fee_bps / BPS
     holdings: dict[str, Decimal] = {}
     cash_left = config.starting_cash
