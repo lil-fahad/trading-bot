@@ -174,33 +174,40 @@ def run(symbols: list[str], *, start: date, end: date, cache_dir: Path, output: 
     predictions = {name: [] for name in ("fintext_chronos_small", "xgboost", "lightgbm", "zero_excess")}
     per_symbol = {}
     forecast_rows = []
-    for symbol, rows in test_rows.items():
+    flat_rows = [
+        (symbol, origin, x, context, actual)
+        for symbol, rows in test_rows.items()
+        for origin, x, context, actual in rows
+    ]
+    # Chronos accepts a [batch, context] tensor; batch the full holdout to avoid
+    # thousands of tiny CPU inference calls on the 24-symbol universe.
+    chronos_paths = chronos.predict_many([row[3] for row in flat_rows], 5, batch_size=16)
+    by_symbol = {symbol: [] for symbol in series}
+    for (symbol, origin, x, context, actual), pred_path in zip(flat_rows, chronos_paths):
+        pred_chronos = _compound(pred_path)
+        preds = {
+            "fintext_chronos_small": pred_chronos,
+            "xgboost": float(supervised["xgboost"].predict(np.asarray([x]))[0]),
+            "lightgbm": float(supervised["lightgbm"].predict(np.asarray([x]))[0]),
+            "zero_excess": 0.0,
+        }
+        predictions["fintext_chronos_small"].append(pred_chronos)
+        predictions["xgboost"].append(preds["xgboost"])
+        predictions["lightgbm"].append(preds["lightgbm"])
+        predictions["zero_excess"].append(0.0)
+        by_symbol[symbol].append((origin, actual, preds))
+        forecast_rows.append({
+            "symbol": symbol, "origin_date": series[symbol]["dates"][origin],
+            "horizon_end": series[symbol]["dates"][origin + 5],
+            "actual_excess_return": actual, **preds,
+        })
+    for symbol, rows in by_symbol.items():
         if not rows:
             continue
-        symbol_actual = []
-        symbol_predictions = {name: [] for name in predictions}
-        item = series[symbol]
-        for origin, x, context, actual in rows:
-            pred_path = chronos(context, 5)
-            pred_chronos = _compound(pred_path)
-            preds = {
-                "fintext_chronos_small": pred_chronos,
-                "xgboost": float(supervised["xgboost"].predict(np.asarray([x]))[0]),
-                "lightgbm": float(supervised["lightgbm"].predict(np.asarray([x]))[0]),
-                "zero_excess": 0.0,
-            }
-            symbol_actual.append(actual)
-            for name, value in preds.items():
-                symbol_predictions[name].append(value)
-                predictions[name].append(value)
-            forecast_rows.append({
-                "symbol": symbol, "origin_date": item["dates"][origin],
-                "horizon_end": item["dates"][origin + 5],
-                "actual_excess_return": actual, **preds,
-            })
+        symbol_actual = [row[1] for row in rows]
         per_symbol[symbol] = {
-            name: _metrics(symbol_actual, values)
-            for name, values in symbol_predictions.items()
+            name: _metrics(symbol_actual, [row[2][name] for row in rows])
+            for name in predictions
         }
 
     actual_all = [row["actual_excess_return"] for row in forecast_rows]
