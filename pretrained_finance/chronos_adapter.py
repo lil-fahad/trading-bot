@@ -1,6 +1,7 @@
 """Lazy Chronos adapters for finance-native returns and Chronos-3 challengers."""
 from __future__ import annotations
 from pathlib import Path
+from collections.abc import Callable
 import json
 import os
 import tempfile
@@ -78,7 +79,9 @@ class ChronosReturnPredictor:
         return self._pipeline
 
     def predict_many(
-        self, contexts: list[list[float]], horizon: int, *, batch_size: int = 16
+        self, contexts: list[list[float]], horizon: int, *, batch_size: int = 16,
+        num_samples: int = 100,
+        progress_callback: Callable[[int, int], None] | None = None,
     ) -> list[list[float]]:
         """Forecast equal-length return contexts in batches to reduce inference overhead."""
         import math
@@ -87,6 +90,8 @@ class ChronosReturnPredictor:
             raise ValueError("Non-empty return contexts and a positive integer horizon are required.")
         if type(batch_size) is not int or batch_size < 1:
             raise ValueError("batch_size must be a positive integer.")
+        if type(num_samples) is not int or num_samples < 1:
+            raise ValueError("num_samples must be a positive integer.")
         normalized = [[float(value) for value in context] for context in contexts]
         if any(not context for context in normalized):
             raise ValueError("Every return context must be non-empty.")
@@ -102,7 +107,7 @@ class ChronosReturnPredictor:
         output: list[list[float]] = []
         for offset in range(0, len(normalized), batch_size):
             batch = torch.tensor(normalized[offset:offset + batch_size], dtype=torch.float32)
-            samples = pipeline.predict(batch, prediction_length=horizon, num_samples=100)
+            samples = pipeline.predict(batch, prediction_length=horizon, num_samples=num_samples)
             if getattr(samples, "ndim", None) == 3:
                 medians = samples.median(dim=1).values
             elif getattr(samples, "ndim", None) == 2 and len(batch) == 1:
@@ -115,6 +120,8 @@ class ChronosReturnPredictor:
             if any(not math.isfinite(float(value)) or float(value) <= -1.0 for row in rows for value in row):
                 raise FinanceModelError("Chronos returned invalid simple-return predictions.")
             output.extend([[float(value) for value in row] for row in rows])
+            if progress_callback is not None:
+                progress_callback(len(output), len(normalized))
         return output
 
     def __call__(self, context_returns: list[float], horizon: int) -> list[float]:

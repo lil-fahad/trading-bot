@@ -165,8 +165,15 @@ def run(symbols: list[str], *, start: date, end: date, cache_dir: Path, output: 
     ]
     # Chronos accepts a [batch, context] tensor; batch the full holdout to avoid
     # thousands of tiny CPU inference calls on the 24-symbol universe.
-    print(f"Starting FinText inference for {len(flat_rows):,} five-session forecasts (batch size 16).", flush=True)
-    chronos_paths = chronos.predict_many([row[3] for row in flat_rows], 5, batch_size=16)
+    def _log_inference_progress(completed: int, total: int) -> None:
+        if completed % 100 == 0 or completed == total:
+            print(f"FinText inference progress: {completed:,}/{total:,} forecasts.", flush=True)
+
+    print(f"Starting FinText inference for {len(flat_rows):,} five-session forecasts (batch size 4, 50 samples).", flush=True)
+    chronos_paths = chronos.predict_many(
+        [row[3] for row in flat_rows], 5, batch_size=4, num_samples=50,
+        progress_callback=_log_inference_progress,
+    )
     print(f"FinText inference completed for {len(chronos_paths):,} forecasts.", flush=True)
     by_symbol = {symbol: [] for symbol in series}
     for (symbol, origin, x, context, actual), pred_path in zip(flat_rows, chronos_paths):

@@ -98,8 +98,10 @@ def test_chronos_adapter_batches_equal_length_contexts(monkeypatch):
     class FakePipeline:
         def __init__(self):
             self.batch_sizes = []
+            self.sample_counts = []
         def predict(self, context, prediction_length, num_samples):
             self.batch_sizes.append(len(context))
+            self.sample_counts.append(num_samples)
             rows = [[row[-1]] * prediction_length for row in context.rows]
             return FakeSamples(rows)
 
@@ -110,9 +112,15 @@ def test_chronos_adapter_batches_equal_length_contexts(monkeypatch):
     pipeline = FakePipeline()
     predictor = ChronosReturnPredictor("fintext-chronos-small-us-2023", pipeline=pipeline)
     contexts = [[0.001 * (i + 1)] * 8 for i in range(5)]
-    result = predictor.predict_many(contexts, 3, batch_size=2)
+    progress = []
+    result = predictor.predict_many(
+        contexts, 3, batch_size=2, num_samples=25,
+        progress_callback=lambda completed, total: progress.append((completed, total)),
+    )
 
     assert pipeline.batch_sizes == [2, 2, 1]
+    assert pipeline.sample_counts == [25, 25, 25]
+    assert progress == [(2, 5), (4, 5), (5, 5)]
     assert len(result) == 5
     assert result[0] == pytest.approx([0.001, 0.001, 0.001])
     assert result[-1] == pytest.approx([0.005, 0.005, 0.005])
