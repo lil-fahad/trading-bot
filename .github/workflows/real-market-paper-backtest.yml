@@ -112,6 +112,7 @@ jobs:
           PYTHONPATH: ${{ github.workspace }}
           SYMBOL_TEXT: ${{ inputs.symbols || 'AAPL MSFT NVDA SPY' }}
           YEARS: ${{ inputs.years || '5' }}
+          SOURCE: ${{ inputs.source || 'yfinance' }}
           FEE_BPS: ${{ inputs.fee_bps || '1' }}
           SLIPPAGE_BPS: ${{ inputs.slippage_bps || '5' }}
         run: |
@@ -119,7 +120,7 @@ jobs:
           read -r -a SYMBOLS <<< "$SYMBOL_TEXT"
           python scripts/run_real_market_backtest.py \
             --symbols "${SYMBOLS[@]}" \
-            --source yfinance \
+            --source "$SOURCE" \
             --years "$YEARS" \
             --model chronos-bolt-tiny \
             --cache-dir models/pretrained \
