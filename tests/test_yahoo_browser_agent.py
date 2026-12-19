@@ -1,9 +1,11 @@
 from datetime import date, datetime, timezone
+from types import ModuleType, SimpleNamespace
+import sys
 
 import pytest
 
 from pretrained_forecast.errors import ForecastError
-from pretrained_forecast.yahoo_browser import parse_yahoo_chart_payload
+from pretrained_forecast.yahoo_browser import fetch_yahoo_browser, parse_yahoo_chart_payload
 
 
 def _epoch(day: int) -> int:
@@ -65,3 +67,69 @@ def test_parse_yahoo_chart_payload_rejects_provider_errors_and_empty_rows():
     payload["chart"]["result"][0]["indicators"]["quote"][0]["close"] = [None, None]
     with pytest.raises(ForecastError, match="no valid daily"):
         parse_yahoo_chart_payload(payload, "SPY")
+
+
+
+def test_browser_collector_opens_yahoo_history_then_reads_chart_in_same_session(monkeypatch):
+    calls = []
+    browser_state = {"closed": False}
+
+    class FakeResponse:
+        ok = True
+        status = 200
+
+        def json(self):
+            return _payload()
+
+    class FakePage:
+        url = "https://finance.yahoo.com/quote/SPY/history/"
+
+        def set_default_navigation_timeout(self, timeout):
+            calls.append(("timeout", timeout))
+
+        def goto(self, url, **kwargs):
+            calls.append(("goto", url, kwargs))
+            return None if "finance.yahoo.com/quote/" in url else FakeResponse()
+
+    class FakeContext:
+        def new_page(self):
+            return FakePage()
+
+    class FakeBrowser:
+        def new_context(self, **kwargs):
+            calls.append(("context", kwargs))
+            return FakeContext()
+
+        def close(self):
+            browser_state["closed"] = True
+
+    class FakeChromium:
+        def launch(self, **kwargs):
+            calls.append(("launch", kwargs))
+            return FakeBrowser()
+
+    class FakePlaywrightContext:
+        def __enter__(self):
+            return SimpleNamespace(chromium=FakeChromium())
+
+        def __exit__(self, exc_type, exc, traceback):
+            return False
+
+    playwright_module = ModuleType("playwright")
+    sync_api_module = ModuleType("playwright.sync_api")
+    sync_api_module.sync_playwright = FakePlaywrightContext
+    playwright_module.sync_api = sync_api_module
+    monkeypatch.setitem(sys.modules, "playwright", playwright_module)
+    monkeypatch.setitem(sys.modules, "playwright.sync_api", sync_api_module)
+
+    rows = fetch_yahoo_browser(
+        "SPY", start=date(2026, 12, 15), end=date(2026, 12, 17)
+    )
+
+    navigations = [call[1] for call in calls if call[0] == "goto"]
+    assert navigations[0] == "https://finance.yahoo.com/quote/SPY/history/"
+    assert navigations[1].startswith("https://query1.finance.yahoo.com/v8/finance/chart/SPY?")
+    assert "interval=1d" in navigations[1]
+    assert "events=div%2Csplits" in navigations[1]
+    assert [row["close"] for row in rows] == ["680.25", "681.5"]
+    assert browser_state["closed"] is True
