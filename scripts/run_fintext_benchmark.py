@@ -144,6 +144,7 @@ def run(symbols: list[str], *, start: date, end: date, cache_dir: Path, output: 
         model = reg_factory()
         model.fit(x_train, y_train, sample_weight=sample_weights)
         supervised[name] = model
+    print(f"Trained XGBoost and LightGBM on {len(train_x):,} pre-2024 samples.", flush=True)
 
     chronos = ChronosReturnPredictor(
         "fintext-chronos-small-us-2023",
@@ -153,6 +154,7 @@ def run(symbols: list[str], *, start: date, end: date, cache_dir: Path, output: 
     )
     # Resolve and persist the immutable Hub revision before inference.
     revision = chronos.revision
+    print(f"Resolved immutable FinText model revision: {revision}", flush=True)
     predictions = {name: [] for name in ("fintext_chronos_small", "xgboost", "lightgbm", "zero_excess")}
     per_symbol = {}
     forecast_rows = []
@@ -163,7 +165,9 @@ def run(symbols: list[str], *, start: date, end: date, cache_dir: Path, output: 
     ]
     # Chronos accepts a [batch, context] tensor; batch the full holdout to avoid
     # thousands of tiny CPU inference calls on the 24-symbol universe.
+    print(f"Starting FinText inference for {len(flat_rows):,} five-session forecasts (batch size 16).", flush=True)
     chronos_paths = chronos.predict_many([row[3] for row in flat_rows], 5, batch_size=16)
+    print(f"FinText inference completed for {len(chronos_paths):,} forecasts.", flush=True)
     by_symbol = {symbol: [] for symbol in series}
     for (symbol, origin, x, context, actual), pred_path in zip(flat_rows, chronos_paths):
         pred_chronos = _compound(pred_path)
