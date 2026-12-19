@@ -56,12 +56,7 @@ jobs:
           [[ "$YEARS" =~ ^([5-9]|1[0-9]|20)$ ]]
           [[ "$SYMBOL_TEXT" =~ ^[A-Z][A-Z0-9.]*([[:space:]]+[A-Z][A-Z0-9.]*)*$ ]]
           read -r -a SYMBOLS <<< "$SYMBOL_TEXT"
-          python -m research_models.train \\
-            --years "$YEARS" \\
-            --symbols "${SYMBOLS[@]}" \\
-            --horizon 5 \\
-            --source yfinance \\
-            --output artifacts/research-model-training
+          python -m research_models.train --years "$YEARS" --symbols "${SYMBOLS[@]}" --horizon 5 --source yfinance --output artifacts/research-model-training
 
       - name: Upload model bundle, data manifest and untouched-test report
         if: always()
