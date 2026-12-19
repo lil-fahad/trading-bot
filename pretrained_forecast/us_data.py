@@ -224,4 +224,7 @@ def fetch_us_daily(
         return fetch_stooq(symbol)
     if source == "yfinance":
         return fetch_yfinance(symbol, start=start, end=end)
-    raise ForecastError("source must be yfinance or stooq.")
+    if source == "yahoo_browser":
+        from .yahoo_browser import fetch_yahoo_browser
+        return fetch_yahoo_browser(symbol, start=start, end=end)
+    raise ForecastError("source must be yfinance, yahoo_browser, or stooq.")
