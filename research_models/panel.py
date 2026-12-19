@@ -130,8 +130,8 @@ def build_symbol_samples(
     ticker = str(symbol).strip().upper()
     if not ticker:
         raise ValueError("symbol is required")
-    if horizon < 1 or min_context < 61:
-        raise ValueError("horizon must be positive and min_context at least 61")
+    if horizon < 1 or min_context < 60:
+        raise ValueError("horizon must be positive and min_context at least 60")
     if len(dates) != len(closes) or len(dates) < min_context + horizon:
         raise ValueError("dates and closes must align and contain enough history")
     if any(left >= right for left, right in zip(dates, dates[1:])):
