@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import math
 
+from .panel import FEATURE_NAMES
+
 
 def inverse_error_weights(scores: dict[str, float], epsilon: float = 1e-8) -> dict[str, float]:
     valid = {name: float(score) for name, score in scores.items() if math.isfinite(float(score)) and float(score) >= 0}
@@ -177,7 +179,7 @@ def fit_research_ensemble(samples, factories: dict | None = None, seed: int = 42
     }
     bundle = {
         "format": "research-model-ensemble-v1",
-        "feature_names": list(__import__("research_models.panel", fromlist=["FEATURE_NAMES"]).FEATURE_NAMES),
+        "feature_names": list(FEATURE_NAMES),
         "horizon_sessions": int(horizon_sessions),
         "classifier_weights": classifier_weights,
         "regressor_weights": regressor_weights,
