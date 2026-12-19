@@ -6,7 +6,7 @@ from .data import compound_returns
 
 def evaluate_walk_forward(returns: Sequence[float], *, horizon: int, min_context: int = 512,
                           predictor: Callable[[list[float], int], Sequence[float]],
-                          step: int | None = None) -> dict:
+                          step: int | None = None, start_index: int | None = None) -> dict:
     """Score cumulative horizon returns. Zero-return is a mandatory baseline."""
     values = [float(value) for value in returns]
     if any(not math.isfinite(value) or value <= -1.0 for value in values):
@@ -18,8 +18,11 @@ def evaluate_walk_forward(returns: Sequence[float], *, horizon: int, min_context
     stride = horizon if step is None else step
     if type(stride) is not int or stride < 1:
         raise ValueError("step must be a positive integer.")
+    first_origin = min_context if start_index is None else start_index
+    if type(first_origin) is not int or first_origin < min_context:
+        raise ValueError(\"start_index must be an integer greater than or equal to min_context.\")
     rows = []
-    origin = min_context
+    origin = first_origin
     while origin + horizon <= len(values):
         predicted_path = [float(item) for item in predictor(values[:origin], horizon)]
         if len(predicted_path) != horizon:
