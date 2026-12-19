@@ -65,23 +65,50 @@ def test_prices_to_excess_returns_rejects_misaligned_risk_free_series():
         prices_to_excess_returns([100, 101, 102], [0.001])
 
 
-def test_chronos_adapter_batches_equal_length_contexts():
-    import torch
+def test_chronos_adapter_batches_equal_length_contexts(monkeypatch):
+    import sys
+    from types import SimpleNamespace
     from pretrained_finance.chronos_adapter import ChronosReturnPredictor
+
+    class FakeOutput:
+        def __init__(self, rows):
+            self.rows = rows
+        def detach(self):
+            return self
+        def cpu(self):
+            return self
+        def tolist(self):
+            return self.rows
+
+    class FakeSamples:
+        ndim = 3
+        def __init__(self, rows):
+            self.rows = rows
+        def median(self, dim):
+            assert dim == 1
+            return SimpleNamespace(values=FakeOutput(self.rows))
+
+    class FakeBatch:
+        def __init__(self, rows):
+            self.rows = rows
+            self.shape = (len(rows), len(rows[0]))
+        def __len__(self):
+            return len(self.rows)
 
     class FakePipeline:
         def __init__(self):
             self.batch_sizes = []
         def predict(self, context, prediction_length, num_samples):
-            self.batch_sizes.append(int(context.shape[0]))
-            base = context[:, -1].reshape(-1, 1, 1)
-            return base.expand(-1, num_samples, prediction_length)
+            self.batch_sizes.append(len(context))
+            rows = [[row[-1]] * prediction_length for row in context.rows]
+            return FakeSamples(rows)
 
-    pipeline = FakePipeline()
-    predictor = ChronosReturnPredictor(
-        "fintext-chronos-small-us-2023",
-        pipeline=pipeline,
+    monkeypatch.setitem(
+        sys.modules, "torch",
+        SimpleNamespace(float32="float32", tensor=lambda rows, dtype: FakeBatch(rows)),
     )
+    pipeline = FakePipeline()
+    predictor = ChronosReturnPredictor("fintext-chronos-small-us-2023", pipeline=pipeline)
     contexts = [[0.001 * (i + 1)] * 8 for i in range(5)]
     result = predictor.predict_many(contexts, 3, batch_size=2)
 
