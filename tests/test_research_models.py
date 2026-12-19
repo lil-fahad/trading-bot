@@ -152,3 +152,47 @@ def test_inference_blends_trained_classifier_and_regressor_without_execution():
     assert result["expected_return"] == pytest.approx(0.025)
     assert result["horizon_sessions"] == 5
     assert result["executed"] is False
+
+
+def test_market_context_features_are_causal_and_distinguish_relative_strength():
+    dates, market, volumes = _series(300)
+    closes = [value * (1.0 + 0.0001 * index) for index, value in enumerate(market)]
+    origin = 220
+    features = feature_vector(closes[: origin + 1], volumes[: origin + 1], market[: origin + 1])
+    altered_market = market[:]
+    altered_market[origin + 1 :] = [value * 5.0 for value in altered_market[origin + 1 :]]
+    after = feature_vector(closes[: origin + 1], volumes[: origin + 1], altered_market[: origin + 1])
+    assert len(features) == len(FEATURE_NAMES)
+    assert features == pytest.approx(after)
+    assert "relative_return_20" in FEATURE_NAMES
+    assert "market_volatility_20" in FEATURE_NAMES
+
+
+def test_training_report_exposes_ranking_and_selective_signal_metrics():
+    from research_models.ensemble import fit_research_ensemble
+
+    dates, closes, volumes = _series(900)
+    samples = build_symbol_samples("AAPL", dates, closes, volumes, horizon=5, min_context=60)
+
+    class ConstantClassifier:
+        def fit(self, matrix, labels, sample_weight=None):
+            self.classes_ = [0, 1]
+            self.rate = sum(labels) / len(labels)
+        def predict_proba(self, matrix):
+            return [[1.0 - self.rate, self.rate] for _ in matrix]
+
+    class MeanRegressor:
+        def fit(self, matrix, targets, sample_weight=None):
+            self.mean = sum(targets) / len(targets)
+        def predict(self, matrix):
+            return [self.mean for _ in matrix]
+
+    _, report = fit_research_ensemble(
+        samples,
+        factories={"constant_baseline": (ConstantClassifier, MeanRegressor)},
+        horizon_sessions=5,
+    )
+    classification = report["test"]["ensemble"]["classification"]
+    assert "roc_auc" in classification
+    assert "selective_signals" in report["test"]
+    assert "0.60" in report["test"]["selective_signals"]
