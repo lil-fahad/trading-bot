@@ -121,7 +121,7 @@ def test_fintext_risk_free_loader_skips_nan_yahoo_rows(monkeypatch):
     import sys
     from datetime import date, timedelta
     from types import SimpleNamespace
-    from scripts.run_fintext_benchmark import _fetch_risk_free
+    from pretrained_finance.risk_free import fetch_risk_free
 
     class FakeFrame:
         empty = False
@@ -136,7 +136,7 @@ def test_fintext_risk_free_loader_skips_nan_yahoo_rows(monkeypatch):
             return FakeFrame()
 
     monkeypatch.setitem(sys.modules, "yfinance", SimpleNamespace(Ticker=lambda symbol: FakeTicker()))
-    result = _fetch_risk_free(date(2024, 1, 1), date(2024, 6, 1))
+    result = fetch_risk_free(date(2024, 1, 1), date(2024, 6, 1))
     assert len(result) == 101
     assert all(value > 0 for value in result.values())
 
