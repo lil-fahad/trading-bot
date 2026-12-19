@@ -72,8 +72,8 @@ class DataProvenance:
             raise DataQualityError("Only USD market data is supported.")
         if not isinstance(self.adjusted, bool):
             raise DataQualityError("The adjustment policy must be explicit.")
-        if isinstance(self.row_count, bool) or self.row_count < 1:
-            raise DataQualityError("Provenance row_count must be positive.")
+        if isinstance(self.row_count, bool) or not isinstance(self.row_count, int) or self.row_count < 1:
+            raise DataQualityError("Provenance row_count must be a positive integer.")
         if not _SHA256.fullmatch(self.sha256):
             raise DataQualityError("A normalized input SHA-256 hash is required.")
 
@@ -137,14 +137,18 @@ class ForecastOutput:
     def __post_init__(self) -> None:
         if not self.model_id.strip():
             raise QuantStackError("Forecast model id is required.")
-        if isinstance(self.horizon, bool) or self.horizon < 1:
-            raise QuantStackError("Forecast horizon must be positive.")
+        if isinstance(self.horizon, bool) or not isinstance(self.horizon, int) or self.horizon < 1:
+            raise DataQualityError("Forecast horizon must be a positive integer.")
         if self.direction not in {"long", "short", "flat"}:
             raise QuantStackError("Forecast direction must be long, short, or flat.")
         expected = _decimal(self.expected_return, "expected_return")
         confidence = _decimal(self.confidence, "confidence")
         if not Decimal("0") <= confidence <= Decimal("1"):
             raise QuantStackError("Forecast confidence must be between 0 and 1.")
+        if self.direction == "long" and expected <= 0:
+            raise DataQualityError("Forecast direction long requires a positive expected_return.")
+        if self.direction == "short" and expected >= 0:
+            raise DataQualityError("Forecast direction short requires a negative expected_return.")
         object.__setattr__(self, "expected_return", expected)
         object.__setattr__(self, "confidence", confidence)
 

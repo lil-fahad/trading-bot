@@ -83,7 +83,11 @@ class PretrainedForecastAdapter:
             confidence=signal.confidence,
         )
 
+    def forecast_with_horizon(self, symbol, price_bars, horizon: int):
+        """Forecast with an explicit replay horizon while preserving cadence."""
+        engine = self._engine(horizon, self.rebalance_every)
+        return engine.forecast(symbol, price_bars)
+
     def forecast(self, symbol, price_bars):
         """Forecaster protocol consumed by SimulatedPortfolio.replay."""
-        engine = self._engine(self.horizon, self.rebalance_every)
-        return engine.forecast(symbol, price_bars)
+        return self.forecast_with_horizon(symbol, price_bars, self.horizon)
