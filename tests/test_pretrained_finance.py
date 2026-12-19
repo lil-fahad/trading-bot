@@ -47,3 +47,11 @@ def test_timesfm_fintext_is_not_silently_loaded_without_validated_adapter():
 
 def test_registry_has_only_approved_licenses():
     assert all(item.license == "apache-2.0" for item in MODEL_REGISTRY.values())
+
+def test_finance_evaluator_can_start_on_explicit_holdout_index():
+    values = [0.001] * 30
+    result = evaluate_walk_forward(
+        values, horizon=5, min_context=10, start_index=20,
+        predictor=lambda context, horizon: [0.001] * horizon,
+    )
+    assert [row["origin"] for row in result["rows"]] == [20, 25]
