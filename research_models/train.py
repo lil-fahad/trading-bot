@@ -258,7 +258,7 @@ def run_training(
     joblib.dump(bundle, bundle_path, compress=3)
 
     report = {
-        "format": "multi-model-research-training-v1",
+        "format": "multi-model-research-training-v2",
         "disclaimer": (
             "Research-only historical training. No broker connection or orders. "
             "Untouched test results are diagnostics, not evidence of future profitability."
