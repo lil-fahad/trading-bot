@@ -43,8 +43,8 @@ def evaluate_walk_forward(returns: Sequence[float], *, horizon: int, min_context
     return {
         "n": len(rows), "mae": mae, "zero_baseline_mae": baseline_mae,
         "mae_improvement_vs_zero": baseline_mae - mae,
-        "rmse": math.sqrt(sum(row[\"absolute_error\"] ** 2 for row in rows) / len(rows)),
-        "zero_baseline_rmse": math.sqrt(sum(row[\"zero_baseline_absolute_error\"] ** 2 for row in rows) / len(rows)),
+        "rmse": math.sqrt(sum(row["absolute_error"] ** 2 for row in rows) / len(rows)),
+        "zero_baseline_rmse": math.sqrt(sum(row["zero_baseline_absolute_error"] ** 2 for row in rows) / len(rows)),
         "direction_accuracy": sum(row["direction_hit"] for row in rows) / len(rows),
         "rows": rows, "overlap_policy": "non-overlapping" if stride >= horizon else "overlapping",
         "disclaimer": "Forecast metrics only; not a portfolio backtest or evidence of tradable alpha.",
