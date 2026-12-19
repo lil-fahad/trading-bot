@@ -20,7 +20,7 @@ def evaluate_walk_forward(returns: Sequence[float], *, horizon: int, min_context
         raise ValueError("step must be a positive integer.")
     first_origin = min_context if start_index is None else start_index
     if type(first_origin) is not int or first_origin < min_context:
-        raise ValueError(\"start_index must be an integer greater than or equal to min_context.\")
+        raise ValueError("start_index must be an integer greater than or equal to min_context.")
     rows = []
     origin = first_origin
     while origin + horizon <= len(values):
