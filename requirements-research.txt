@@ -4,3 +4,5 @@ scikit-learn>=1.6,<2
 joblib>=1.4,<2
 yfinance==1.9.0
 pandas-market-calendars>=4.4.1
+xgboost>=2.1,<4
+lightgbm>=4.5,<5
