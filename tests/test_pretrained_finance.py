@@ -116,3 +116,46 @@ def test_chronos_adapter_batches_equal_length_contexts(monkeypatch):
     assert len(result) == 5
     assert result[0] == pytest.approx([0.001, 0.001, 0.001])
     assert result[-1] == pytest.approx([0.005, 0.005, 0.005])
+
+def test_fintext_risk_free_loader_skips_nan_yahoo_rows(monkeypatch):
+    import sys
+    from datetime import date, timedelta
+    from types import SimpleNamespace
+    from scripts.run_fintext_benchmark import _fetch_risk_free
+
+    class FakeFrame:
+        empty = False
+        def iterrows(self):
+            start = date(2024, 1, 1)
+            for index in range(101):
+                yield start + timedelta(days=index), {"Close": 4.5}
+            yield start + timedelta(days=102), {"Close": float("nan")}
+
+    class FakeTicker:
+        def history(self, **kwargs):
+            return FakeFrame()
+
+    monkeypatch.setitem(sys.modules, "yfinance", SimpleNamespace(Ticker=lambda symbol: FakeTicker()))
+    result = _fetch_risk_free(date(2024, 1, 1), date(2024, 6, 1))
+    assert len(result) == 101
+    assert all(value > 0 for value in result.values())
+
+
+def test_fintext_risk_free_loader_rejects_negative_yield(monkeypatch):
+    import sys
+    from datetime import date
+    from types import SimpleNamespace
+    from scripts.run_fintext_benchmark import _fetch_risk_free
+
+    class FakeFrame:
+        empty = False
+        def iterrows(self):
+            yield date(2024, 1, 1), {"Close": -0.1}
+
+    class FakeTicker:
+        def history(self, **kwargs):
+            return FakeFrame()
+
+    monkeypatch.setitem(sys.modules, "yfinance", SimpleNamespace(Ticker=lambda symbol: FakeTicker()))
+    with pytest.raises(ValueError, match="Invalid ^IRX yield observation"):
+        _fetch_risk_free(date(2024, 1, 1), date(2024, 6, 1))
