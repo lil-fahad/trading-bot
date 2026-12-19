@@ -38,7 +38,7 @@ MODEL_REGISTRY = {
     ),
     "chronos-3-tiny": ModelSpec(
         "chronos-3-tiny", "amazon/chronos-3-tiny", "chronos3", False,
-        "General time-series pretraining", "2025-03-30", "apache-2.0",
+        "General time-series pretraining", None, "apache-2.0",
         24.7, 49.5, "chronos-forecasting", "implemented",
         "General-purpose challenger; use only a strictly post-cutoff evaluation window."
     ),
