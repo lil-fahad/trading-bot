@@ -77,7 +77,7 @@ def test_panel_rejects_unsorted_or_duplicate_dates():
 def test_forward_label_includes_dividends():
     dates, closes, volumes = _series(100)
     dividends = [0.0] * len(closes)
-    dividends[66] = 1.0
+    dividends[65] = 1.0
     samples = build_symbol_samples("AAPL", dates, closes, volumes, dividends=dividends, horizon=5, min_context=60)
     sample = samples[0]
     expected = (closes[61] / closes[60]) * (closes[62] / closes[61]) * (closes[63] / closes[62]) * (closes[64] / closes[63]) * ((closes[65] + dividends[65]) / closes[64]) - 1.0
