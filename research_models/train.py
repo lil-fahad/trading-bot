@@ -33,11 +33,11 @@ def _float_or_none(value):
 
 
 def download_panel(symbols, start: date, end_exclusive: date, source: str, output: Path):
-    """Fetch, validate and persist one explicit-source dataset per ticker."""
+    """Fetch a validated panel, then add aligned SPY market context to every ticker."""
     from pretrained_forecast.us_data import fetch_us_daily, write_bars_csv
     from sim_portfolio.market import nyse_sessions
 
-    all_samples = []
+    raw_series = {}
     manifest = []
     failures = []
     for raw_symbol in symbols:
@@ -70,24 +70,22 @@ def download_panel(symbols, start: date, end_exclusive: date, source: str, outpu
                 raise ValueError("close prices must be finite and positive")
             if any(not math.isfinite(value) or value < 0 for value in dividends):
                 raise ValueError("dividends must be finite and non-negative")
-            symbol_samples = build_symbol_samples(
-                symbol, dates, closes, volumes, dividends=dividends,
-                horizon=5, min_context=60,
-            )
-            all_samples.extend(symbol_samples)
             raw_path = output / "prices" / f"{symbol}.csv"
             write_bars_csv(raw_path, rows)
             data_hash = hashlib.sha256(raw_path.read_bytes()).hexdigest()
+            raw_series[symbol] = {
+                "dates": dates, "closes": closes, "volumes": volumes, "dividends": dividends,
+            }
             manifest.append({
                 "symbol": symbol,
                 "first_session": dates[0],
                 "last_session": dates[-1],
                 "daily_bars": len(rows),
-                "supervised_samples": len(symbol_samples),
+                "supervised_samples": 0,
                 "missing_nyse_sessions": 0,
                 "sha256": data_hash,
             })
-            print(f"{symbol}: {len(rows)} bars -> {len(symbol_samples)} samples", flush=True)
+            print(f"{symbol}: {len(rows)} validated daily bars", flush=True)
         except Exception as exc:
             failures.append({"symbol": symbol, "reason": f"{type(exc).__name__}: {exc}"[:300]})
             print(f"SKIP {symbol}: {failures[-1]['reason']}", flush=True)
@@ -97,10 +95,38 @@ def download_panel(symbols, start: date, end_exclusive: date, source: str, outpu
             f"Only {len(manifest)} of {len(symbols)} symbols passed data validation; "
             "at least 12 validated symbols are required."
         )
-    if not all_samples:
-        raise RuntimeError("No supervised samples were produced.")
-    return all_samples, manifest, failures
+    if "SPY" not in raw_series:
+        raise RuntimeError("SPY is required as the market-context benchmark for this training protocol.")
 
+    benchmark = raw_series["SPY"]
+    benchmark_by_date = dict(zip(benchmark["dates"], benchmark["closes"]))
+    all_samples = []
+    for item in manifest:
+        symbol = item["symbol"]
+        series = raw_series[symbol]
+        try:
+            benchmark_closes = [benchmark_by_date[day] for day in series["dates"]]
+            symbol_samples = build_symbol_samples(
+                symbol,
+                series["dates"],
+                series["closes"],
+                series["volumes"],
+                dividends=series["dividends"],
+                market_closes=benchmark_closes,
+                horizon=5,
+                min_context=60,
+            )
+            item["supervised_samples"] = len(symbol_samples)
+            all_samples.extend(symbol_samples)
+            print(f"{symbol}: {len(symbol_samples)} samples with SPY context", flush=True)
+        except Exception as exc:
+            failures.append({"symbol": symbol, "reason": f"{type(exc).__name__}: {exc}"[:300]})
+            print(f"SKIP {symbol} sample generation: {failures[-1]['reason']}", flush=True)
+
+    manifest = [item for item in manifest if item["supervised_samples"] > 0]
+    if len(manifest) < min(12, len(symbols)) or not all_samples:
+        raise RuntimeError("Too few symbols remained after market-context feature generation.")
+    return all_samples, manifest, failures
 
 def render_report(report: dict) -> str:
     lines = [
@@ -192,6 +218,8 @@ def run_training(
     tickers = tuple(dict.fromkeys(str(item).strip().upper() for item in symbols))
     if len(tickers) < 12:
         raise ValueError("at least 12 distinct symbols are required")
+    if "SPY" not in tickers:
+        raise ValueError("SPY must be included as the market-context benchmark")
     destination = Path(output)
     destination.mkdir(parents=True, exist_ok=True)
     end_exclusive = date.today()
@@ -218,6 +246,7 @@ def run_training(
         "end_exclusive": end_exclusive.isoformat(),
         "horizon_sessions": horizon,
         "target": "five-session forward total return including cash dividends",
+        "market_context_symbol": "SPY",
         "models": sorted(bundle["models"]),
         "features": bundle["feature_names"],
         "data": {
