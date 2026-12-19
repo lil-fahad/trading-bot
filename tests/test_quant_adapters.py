@@ -126,3 +126,26 @@ def test_paper_adapter_binds_replay_to_requested_horizon(monkeypatch, tmp_path):
 
     assert result == {"total_return": "0.0"}
     assert seen_horizons == [9]
+
+
+def test_pretrained_adapter_uses_explicit_replay_horizon_and_keeps_cadence():
+    engine_calls = []
+
+    class FakeEngine:
+        def forecast(self, symbol, bars):
+            return (symbol, len(bars))
+
+    def factory(horizon, cadence):
+        engine_calls.append((horizon, cadence))
+        return FakeEngine()
+
+    adapter = PretrainedForecastAdapter(
+        horizon=5,
+        rebalance_every=3,
+        enabled=True,
+        engine_factory=factory,
+    )
+    result = adapter.forecast_with_horizon("AAPL", [], 9)
+
+    assert result == ("AAPL", 0)
+    assert engine_calls == [(9, 3)]
