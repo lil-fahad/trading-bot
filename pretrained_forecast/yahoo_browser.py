@@ -85,8 +85,15 @@ def parse_yahoo_chart_payload(
             raise ForecastError(f"Yahoo Finance returned an invalid close for {ticker}.")
         volume = volumes[index] if index < len(volumes) else None
         try:
-            if volume is not None and (isinstance(volume, bool) or int(volume) < 0):
-                raise ValueError("invalid volume")
+            if volume is None:
+                volume_text = ""
+            else:
+                if isinstance(volume, bool):
+                    raise ValueError("invalid volume")
+                volume_value = float(volume)
+                if not math.isfinite(volume_value) or volume_value < 0 or not volume_value.is_integer():
+                    raise ValueError("invalid volume")
+                volume_text = str(int(volume_value))
             event_key = str(int(float(timestamp)))
             dividend_event = dividends.get(event_key) or {}
             split_event = splits.get(event_key) or {}
@@ -98,7 +105,6 @@ def parse_yahoo_chart_payload(
             if not math.isfinite(numerator) or not math.isfinite(denominator) or numerator < 0 or denominator < 0:
                 raise ValueError("invalid split")
             split_ratio = numerator / denominator if numerator and denominator else 0
-            volume_text = "" if volume is None else str(int(volume))
         except (TypeError, ValueError, ZeroDivisionError, OverflowError):
             raise ForecastError(f"Yahoo Finance returned invalid volume or corporate actions for {ticker}.") from None
         lines.append(
