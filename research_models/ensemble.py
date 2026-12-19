@@ -228,7 +228,7 @@ def fit_research_ensemble(samples, factories: dict | None = None, seed: int = 42
         },
     }
     bundle = {
-        "format": "research-model-ensemble-v1",
+        "format": "research-model-ensemble-v2",
         "feature_names": list(FEATURE_NAMES),
         "horizon_sessions": int(horizon_sessions),
         "market_context_symbol": market_context_symbol,
@@ -251,7 +251,7 @@ def predict_from_bundle(
     """Run the trained model zoo on one causal history prefix."""
     from .panel import feature_vector
 
-    if bundle.get("format") != "research-model-ensemble-v1":
+    if bundle.get("format") != "research-model-ensemble-v2":
         raise ValueError("unrecognised research ensemble bundle")
     if bundle.get("feature_names") != list(FEATURE_NAMES):
         raise ValueError("model bundle feature schema does not match this runtime")
