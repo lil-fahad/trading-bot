@@ -27,9 +27,13 @@ def fetch_risk_free(start: date, end: date) -> dict[str, float]:
             raise ValueError(f"Malformed ^IRX yield observation at {stamp!s}.") from exc
         if math.isnan(yield_pct):
             continue
-        if not math.isfinite(yield_pct) or yield_pct < 0:
+        if not math.isfinite(yield_pct):
             raise ValueError(f"Invalid ^IRX yield observation at {stamp!s}: {yield_pct!r}.")
         annual_rate = yield_pct / 100.0
+        # Negative nominal yields are economically valid; only rates at or
+        # below -100% make the effective daily compounding undefined.
+        if annual_rate <= -1.0:
+            raise ValueError(f"Invalid ^IRX yield observation at {stamp!s}: {yield_pct!r}.")
         result[str(stamp)[:10]] = (1.0 + annual_rate) ** (1.0 / 252.0) - 1.0
     if len(result) < 100:
         raise RuntimeError(
