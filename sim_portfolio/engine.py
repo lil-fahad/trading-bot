@@ -411,7 +411,10 @@ def simulate(config: SimConfig, bars: list[PriceBar], signals: list[ForecastSign
             opened = _try_open(config, plan, grouped, cash, open_lots, day, fee_rate, ffill)
             if opened is None:
                 previous = scores[plan.signal.signal_id]
-                reason = "not enough cash or gross capacity for the minimum position"
+                if plan.signal.direction == "short" and not config.allow_short:
+                    reason = "short positions are disabled by portfolio configuration"
+                else:
+                    reason = "not enough cash or gross capacity for the minimum position"
                 scores[plan.signal.signal_id] = SignalScore(
                     plan.signal.signal_id, "rejected", previous.hit, previous.actual_return, reason
                 )
