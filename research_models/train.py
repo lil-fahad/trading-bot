@@ -226,7 +226,7 @@ def render_report(report: dict) -> str:
 def run_training(
     symbols=DEFAULT_SYMBOLS,
     *,
-    years: int = 10,
+    years: int = 15,
     horizon: int = 5,
     source: str = "yfinance",
     output: Path = Path("artifacts/research-model-training"),
@@ -304,7 +304,7 @@ def run_training(
 def main() -> int:
     parser = argparse.ArgumentParser(description="Train a leakage-aware multi-model research ensemble; no trading.")
     parser.add_argument("--symbols", nargs="+", default=list(DEFAULT_SYMBOLS))
-    parser.add_argument("--years", type=int, default=10)
+    parser.add_argument("--years", type=int, default=15)
     parser.add_argument("--horizon", type=int, default=5)
     parser.add_argument("--source", choices=("yfinance", "yahoo_browser"), default="yfinance")
     parser.add_argument("--output", type=Path, default=Path("artifacts/research-model-training"))
