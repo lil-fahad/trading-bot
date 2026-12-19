@@ -141,7 +141,7 @@ def test_fintext_risk_free_loader_skips_nan_yahoo_rows(monkeypatch):
     assert all(value > 0 for value in result.values())
 
 
-def test_fintext_risk_free_loader_rejects_negative_yield(monkeypatch):
+def test_fintext_risk_free_loader_accepts_valid_negative_yield(monkeypatch):
     import sys
     from datetime import date
     from types import SimpleNamespace
@@ -157,5 +157,6 @@ def test_fintext_risk_free_loader_rejects_negative_yield(monkeypatch):
             return FakeFrame()
 
     monkeypatch.setitem(sys.modules, "yfinance", SimpleNamespace(Ticker=lambda symbol: FakeTicker()))
-    with pytest.raises(ValueError, match=r"Invalid \^IRX yield observation"):
-        fetch_risk_free(date(2024, 1, 1), date(2024, 6, 1))
+    result = fetch_risk_free(date(2024, 1, 1), date(2024, 6, 1))
+    assert len(result) == 1
+    assert next(iter(result.values())) < 0
