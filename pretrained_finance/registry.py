@@ -40,7 +40,7 @@ MODEL_REGISTRY = {
         "chronos-3-tiny", "amazon/chronos-3-tiny", "chronos3", False,
         "General time-series pretraining", None, "apache-2.0",
         24.7, 49.5, "chronos-forecasting", "implemented",
-        "General-purpose challenger; use only a strictly post-cutoff evaluation window."
+        "General-purpose challenger; audit TRAINING_DATA.md and establish a clean evaluation cutoff before scoring."
     ),
     "chronos-3-small": ModelSpec(
         "chronos-3-small", "amazon/chronos-3-small", "chronos3", False,
