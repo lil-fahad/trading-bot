@@ -4,7 +4,7 @@ This package is isolated from the Telegram runtime. It downloads historical US d
 
 ## Default research universe
 
-The default 24-symbol universe is AAPL, MSFT, NVDA, AMZN, GOOGL, META, TSLA, AVGO, AMD, JPM, XOM, UNH, COST, WMT, NFLX, ORCL, CRM, INTC, SPY, QQQ, IWM, DIA, TLT, and GLD. The default lookback is ten years of daily NYSE sessions. Each symbol must have at least 800 valid daily bars, strictly increasing dates, and complete NYSE-session coverage between its first and last bar. Symbols that fail validation are reported; at least 12 symbols must pass.
+The default 24-symbol universe is AAPL, MSFT, NVDA, AMZN, GOOGL, META, TSLA, AVGO, AMD, JPM, XOM, UNH, COST, WMT, NFLX, ORCL, CRM, INTC, SPY, QQQ, IWM, DIA, TLT, and GLD. The default lookback is fifteen years of daily NYSE sessions. Each symbol must have at least 800 valid daily bars, strictly increasing dates, and complete NYSE-session coverage between its first and last bar. Symbols that fail validation are reported; at least 12 symbols must pass.
 
 ## Models
 
@@ -38,7 +38,7 @@ The present-day ticker list has survivorship and selection bias. The daily close
 ```bash
 python -m pip install -r requirements-research.txt
 python -m research_models.train \\
-  --years 10 \\
+  --years 15 \\
   --symbols AAPL MSFT NVDA AMZN GOOGL META TSLA AVGO AMD JPM XOM UNH COST WMT NFLX ORCL CRM INTC SPY QQQ IWM DIA TLT GLD \\
   --horizon 5 \\
   --source yfinance \\
