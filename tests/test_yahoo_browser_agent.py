@@ -142,3 +142,20 @@ def test_parse_yahoo_chart_payload_rejects_non_integer_or_negative_volume(invali
 
     with pytest.raises(ForecastError, match="volume or corporate actions"):
         parse_yahoo_chart_payload(payload, "SPY")
+
+
+
+def test_parse_yahoo_chart_payload_matches_corporate_actions_by_utc_session_date():
+    payload = _payload()
+    # Yahoo event keys can be midnight UTC while daily quote timestamps are
+    # the NYSE session open (14:30 UTC); both represent the same session date.
+    midnight_utc = int(datetime(2026, 12, 16, 0, 0, tzinfo=timezone.utc).timestamp())
+    payload["chart"]["result"][0]["events"] = {
+        "dividends": {str(midnight_utc): {"amount": 1.25}},
+        "splits": {str(midnight_utc): {"numerator": 2, "denominator": 1}},
+    }
+
+    rows = parse_yahoo_chart_payload(payload, "SPY")
+
+    assert rows[1]["dividend"] == "1.25"
+    assert rows[1]["split_ratio"] == "2"
