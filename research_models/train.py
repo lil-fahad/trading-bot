@@ -225,7 +225,7 @@ def run_training(
     end_exclusive = date.today()
     start = end_exclusive - timedelta(days=years * 365 + 5)
     samples, data_manifest, failures = download_panel(tickers, start, end_exclusive, source, destination)
-    bundle, metrics = fit_research_ensemble(samples, seed=seed, horizon_sessions=horizon)
+    bundle, metrics = fit_research_ensemble(samples, seed=seed, horizon_sessions=horizon, market_context_symbol="SPY")
 
     try:
         import joblib
