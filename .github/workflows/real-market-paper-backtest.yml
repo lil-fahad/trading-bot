@@ -25,6 +25,14 @@ on:
         required: true
         default: "5"
         type: string
+      source:
+        description: Explicit Yahoo data collection method
+        required: true
+        default: "yfinance"
+        type: choice
+        options:
+          - yfinance
+          - yahoo_browser
       fee_bps:
         description: Fee per side in basis points
         required: true
@@ -62,6 +70,7 @@ jobs:
         env:
           SYMBOL_TEXT: ${{ inputs.symbols || 'AAPL MSFT NVDA SPY' }}
           YEARS: ${{ inputs.years || '5' }}
+          SOURCE: ${{ inputs.source || 'yfinance' }}
           FEE_BPS: ${{ inputs.fee_bps || '1' }}
           SLIPPAGE_BPS: ${{ inputs.slippage_bps || '5' }}
         run: |
@@ -91,6 +100,9 @@ jobs:
           # The optional Yahoo adapter has a newer certifi floor than the legacy app lock.
           python -m pip install --upgrade "certifi>=2026.10.19"
           python -m pip install -r requirements-market-data.txt
+          if [ "${{ inputs.source || 'yfinance' }}" = "yahoo_browser" ]; then
+            python -m playwright install --with-deps chromium
+          fi
 
       - name: Download pinned Chronos-Bolt Tiny checkpoint
         run: python -m pretrained_forecast download --model chronos-bolt-tiny --cache-dir models/pretrained --device cpu
@@ -100,6 +112,7 @@ jobs:
           PYTHONPATH: ${{ github.workspace }}
           SYMBOL_TEXT: ${{ inputs.symbols || 'AAPL MSFT NVDA SPY' }}
           YEARS: ${{ inputs.years || '5' }}
+          SOURCE: ${{ inputs.source || 'yfinance' }}
           FEE_BPS: ${{ inputs.fee_bps || '1' }}
           SLIPPAGE_BPS: ${{ inputs.slippage_bps || '5' }}
         run: |
@@ -107,7 +120,7 @@ jobs:
           read -r -a SYMBOLS <<< "$SYMBOL_TEXT"
           python scripts/run_real_market_backtest.py \
             --symbols "${SYMBOLS[@]}" \
-            --source yfinance \
+            --source "$SOURCE" \
             --years "$YEARS" \
             --model chronos-bolt-tiny \
             --cache-dir models/pretrained \

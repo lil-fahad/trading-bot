@@ -373,3 +373,23 @@ python -m nvidia_portfolio \
 The CSV must contain `date`, `close`, and `symbol` columns and must use the project's validated NYSE session dates and split-adjusted, dividend-unadjusted closes. Supply enough complete rows for every ticker. No sample or synthetic prices are substituted when data is missing.
 
 This feature is a portfolio-allocation research tool, not a price predictor. It does not claim alpha; assess the returned allocation with the supplied benchmark/backtest output and independent out-of-sample testing before relying on it.
+
+
+## Yahoo Finance browser collector (free, local Chromium)
+
+The optional `yahoo_browser` source opens the public Yahoo Finance history page in a local Chromium browser, then reads Yahoo's chart response in that same browser session. Numeric prices are parsed deterministically from the response; an AI model is not asked to infer numbers from screenshots.
+
+Install the optional market-data dependencies and browser binary:
+
+```bash
+python -m pip install -r requirements-market-data.txt
+python -m playwright install chromium
+```
+
+Run the existing costed walk-forward paper backtest with browser collection:
+
+```bash
+python scripts/run_real_market_backtest.py --symbols SPY AAPL MSFT NVDA --source yahoo_browser --years 5
+```
+
+The browser collector is an explicit provider selection: it never silently switches to another source. It validates ticker, USD currency, dates, positive finite closes, volume, dividends and split events. The existing backtest still rejects missing NYSE sessions before replay. Yahoo may throttle or block automated access; the collector reports a failure instead of fabricating or filling missing prices. Use only in compliance with Yahoo Finance's terms and applicable data rights. This is historical research/paper testing only; it does not connect to a broker or place orders.
