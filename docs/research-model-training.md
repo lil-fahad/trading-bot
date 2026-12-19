@@ -13,6 +13,10 @@ The supervised model zoo contains:
 - Histogram Gradient Boosting classifier + regressor.
 - Extra Trees classifier + regressor.
 - Random Forest classifier + regressor.
+- XGBoost classifier + regressor.
+- LightGBM classifier + regressor.
+
+The feature panel adds aligned SPY market-regime and relative-strength context (market returns, relative returns, market volatility, relative volatility, trend, and drawdown) to the causal price/volume features. SPY must be included in the training universe and is required at inference for bundles trained with market context.
 
 The existing pretrained forecasting stack remains separate and includes Chronos-Bolt Tiny, TimesFM 2.5, and the optional Granite TTM adapter. The new supervised models learn pooled cross-asset features and five-session forward total returns; they do not fine-tune the foundation models' weights.
 
@@ -24,6 +28,8 @@ The existing pretrained forecasting stack remains separate and includes Chronos-
 - Samples whose forward-label window crosses a train/validation or validation/test boundary are purged.
 - Models fit on train only. Ensemble weights are chosen on validation only. Final test metrics are calculated once on the untouched test partition.
 - Per-symbol sample weights prevent long-history tickers from dominating the pooled panel.
+- Classifier blend weights use validation ROC AUC; reports include ROC AUC and selective-signal diagnostics at multiple confidence thresholds.
+- Selective long-signal diagnostics deduct 12 bps round-trip costs before reporting mean net forward return.
 
 The present-day ticker list has survivorship and selection bias. The daily close/volume panel does not include point-in-time fundamentals, intraday order-book data, or historical options chains. The resulting forecast metrics are not a costed strategy backtest and should not be interpreted as evidence of profitability.
 
