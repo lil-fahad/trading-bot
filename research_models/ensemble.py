@@ -21,12 +21,14 @@ def model_factories(seed: int = 42) -> dict:
         from sklearn.ensemble import ExtraTreesClassifier, ExtraTreesRegressor
         from sklearn.ensemble import HistGradientBoostingClassifier, HistGradientBoostingRegressor
         from sklearn.ensemble import RandomForestClassifier, RandomForestRegressor
+        from xgboost import XGBClassifier, XGBRegressor
+        from lightgbm import LGBMClassifier, LGBMRegressor
     except ImportError as exc:
         raise RuntimeError("Install requirements-research.txt to train supervised models") from exc
     return {
         "hist_gradient_boosting": (
-            lambda: HistGradientBoostingClassifier(max_iter=180, learning_rate=0.06, max_leaf_nodes=15, l2_regularization=2.0, random_state=seed),
-            lambda: HistGradientBoostingRegressor(max_iter=180, learning_rate=0.06, max_leaf_nodes=15, l2_regularization=2.0, random_state=seed),
+            lambda: HistGradientBoostingClassifier(max_iter=180, learning_rate=0.06, max_leaf_nodes=15, l2_regularization=2.0, early_stopping=False, random_state=seed),
+            lambda: HistGradientBoostingRegressor(max_iter=180, learning_rate=0.06, max_leaf_nodes=15, l2_regularization=2.0, early_stopping=False, random_state=seed),
         ),
         "extra_trees": (
             lambda: ExtraTreesClassifier(n_estimators=220, min_samples_leaf=25, max_features=0.85, class_weight="balanced", n_jobs=-1, random_state=seed),
@@ -35,6 +37,14 @@ def model_factories(seed: int = 42) -> dict:
         "random_forest": (
             lambda: RandomForestClassifier(n_estimators=220, min_samples_leaf=25, max_features=0.85, class_weight="balanced_subsample", n_jobs=-1, random_state=seed),
             lambda: RandomForestRegressor(n_estimators=220, min_samples_leaf=25, max_features=0.85, n_jobs=-1, random_state=seed),
+        ),
+        "xgboost": (
+            lambda: XGBClassifier(n_estimators=350, max_depth=4, learning_rate=0.03, subsample=0.85, colsample_bytree=0.85, min_child_weight=10, reg_lambda=5.0, tree_method="hist", eval_metric="logloss", n_jobs=-1, random_state=seed),
+            lambda: XGBRegressor(n_estimators=350, max_depth=4, learning_rate=0.03, subsample=0.85, colsample_bytree=0.85, min_child_weight=10, reg_lambda=5.0, tree_method="hist", objective="reg:squarederror", n_jobs=-1, random_state=seed),
+        ),
+        "lightgbm": (
+            lambda: LGBMClassifier(n_estimators=350, num_leaves=15, learning_rate=0.03, subsample=0.85, colsample_bytree=0.85, reg_lambda=5.0, verbosity=-1, n_jobs=-1, random_state=seed),
+            lambda: LGBMRegressor(n_estimators=350, num_leaves=15, learning_rate=0.03, subsample=0.85, colsample_bytree=0.85, reg_lambda=5.0, verbosity=-1, n_jobs=-1, random_state=seed),
         ),
     }
 
@@ -45,6 +55,44 @@ def _positive_probability(model, matrix) -> list[float]:
         return [0.0] * len(matrix)
     column = classes.index(1)
     return [float(row[column]) for row in model.predict_proba(matrix)]
+
+
+def _roc_auc(actual: list[int], probabilities: list[float]) -> float | None:
+    positives = sum(actual)
+    negatives = len(actual) - positives
+    if not positives or not negatives:
+        return None
+    ordered = sorted(range(len(actual)), key=lambda index: probabilities[index])
+    positive_rank_sum = 0.0
+    position = 0
+    while position < len(ordered):
+        end = position + 1
+        score = probabilities[ordered[position]]
+        while end < len(ordered) and probabilities[ordered[end]] == score:
+            end += 1
+        average_rank = ((position + 1) + end) / 2.0
+        positive_rank_sum += average_rank * sum(actual[ordered[index]] for index in range(position, end))
+        position = end
+    return (positive_rank_sum - positives * (positives + 1) / 2.0) / (positives * negatives)
+
+
+def _selective_signal_metrics(actual: list[int], probabilities: list[float], returns: list[float]) -> dict:
+    results = {}
+    for threshold in (0.55, 0.60, 0.65, 0.70):
+        selected = [index for index, probability in enumerate(probabilities) if probability >= threshold or probability <= 1.0 - threshold]
+        correct = [int((probabilities[index] >= threshold) == bool(actual[index])) for index in selected]
+        longs = [index for index, probability in enumerate(probabilities) if probability >= threshold]
+        long_returns = [returns[index] for index in longs]
+        results[f"{threshold:.2f}"] = {
+            "selected_signals": len(selected),
+            "coverage": len(selected) / len(actual) if actual else 0.0,
+            "direction_accuracy": sum(correct) / len(correct) if correct else None,
+            "long_signals": len(longs),
+            "long_hit_rate": sum(1 for value in long_returns if value > 0) / len(long_returns) if long_returns else None,
+            "long_mean_return": sum(long_returns) / len(long_returns) if long_returns else None,
+            "long_mean_net_return_after_12bps_round_trip": (sum(long_returns) / len(long_returns) - 0.0012) if long_returns else None,
+        }
+    return results
 
 
 def _classification_metrics(actual: list[int], probabilities: list[float]) -> dict:
@@ -63,6 +111,7 @@ def _classification_metrics(actual: list[int], probabilities: list[float]) -> di
         recalls.append(tn / negatives)
     return {
         "n": len(actual),
+        "roc_auc": _roc_auc(actual, clipped),
         "accuracy": (tp + tn) / len(actual) if actual else None,
         "balanced_accuracy": sum(recalls) / len(recalls) if recalls else None,
         "precision": tp / (tp + fp) if tp + fp else None,
@@ -125,7 +174,7 @@ def fit_research_ensemble(samples, factories: dict | None = None, seed: int = 42
         val_return = [float(value) for value in regressor.predict(validation_x)]
         classifier_metrics = _classification_metrics(validation_y, val_probability)
         regressor_metrics = _regression_metrics(validation_returns, val_return)
-        validation_classifier_scores[name] = classifier_metrics["brier"]
+        validation_classifier_scores[name] = max(1e-6, 1.0 - classifier_metrics["roc_auc"]) if classifier_metrics["roc_auc"] is not None else classifier_metrics["brier"]
         validation_regressor_scores[name] = regressor_metrics["mae"]
         validation_rows[name] = {"classification": classifier_metrics, "regression": regressor_metrics}
         models[name] = {"classifier": classifier, "regressor": regressor}
@@ -175,6 +224,7 @@ def fit_research_ensemble(samples, factories: dict | None = None, seed: int = 42
                 "zero_return": _regression_metrics(test_returns, [0.0] * len(test)),
             },
             "individual_models": per_model_test,
+            "selective_signals": _selective_signal_metrics(test_y, ensemble_probability, test_returns),
         },
     }
     bundle = {
@@ -191,7 +241,12 @@ def fit_research_ensemble(samples, factories: dict | None = None, seed: int = 42
     return bundle, report
 
 
-def predict_from_bundle(bundle: dict, closes: list[float], volumes: list[float | None] | None = None) -> dict:
+def predict_from_bundle(
+    bundle: dict,
+    closes: list[float],
+    volumes: list[float | None] | None = None,
+    market_closes: list[float] | None = None,
+) -> dict:
     """Run the trained model zoo on one causal history prefix."""
     from .panel import feature_vector
 
@@ -204,7 +259,7 @@ def predict_from_bundle(bundle: dict, closes: list[float], volumes: list[float |
     regressor_weights = bundle.get("regressor_weights")
     if not isinstance(models, dict) or not models or not isinstance(classifier_weights, dict) or not isinstance(regressor_weights, dict):
         raise ValueError("model bundle is missing trained models or blend weights")
-    features = [list(feature_vector(closes, volumes))]
+    features = [list(feature_vector(closes, volumes, market_closes))]
     classifier_outputs = {}
     regressor_outputs = {}
     for name, pair in models.items():
