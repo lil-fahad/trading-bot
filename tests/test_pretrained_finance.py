@@ -1,7 +1,7 @@
 from __future__ import annotations
 import json
 import pytest
-from pretrained_finance.data import prices_to_simple_returns, compound_returns
+from pretrained_finance.data import prices_to_simple_returns, prices_to_excess_returns, compound_returns
 from pretrained_finance.evaluation import evaluate_walk_forward
 from pretrained_finance.registry import MODEL_REGISTRY, get_model, list_models
 from pretrained_finance.chronos_adapter import FinanceModelError, resolve_revision, ChronosReturnPredictor
@@ -55,3 +55,11 @@ def test_finance_evaluator_can_start_on_explicit_holdout_index():
         predictor=lambda context, horizon: [0.001] * horizon,
     )
     assert [row["origin"] for row in result["rows"]] == [20, 25]
+
+def test_prices_to_excess_returns_uses_aligned_risk_free_series():
+    result = prices_to_excess_returns([100, 110, 121], [0.01, 0.01])
+    assert result == pytest.approx([(1.10 / 1.01) - 1, (1.10 / 1.01) - 1])
+
+def test_prices_to_excess_returns_rejects_misaligned_risk_free_series():
+    with pytest.raises(ValueError, match="align one-for-one"):
+        prices_to_excess_returns([100, 101, 102], [0.001])
