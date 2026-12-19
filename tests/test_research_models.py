@@ -72,3 +72,54 @@ def test_panel_rejects_unsorted_or_duplicate_dates():
     duplicate[20] = duplicate[19]
     with pytest.raises(ValueError, match="strictly increasing"):
         build_symbol_samples("AAPL", duplicate, closes, volumes, horizon=5, min_context=60)
+
+
+def test_forward_label_includes_dividends():
+    dates, closes, volumes = _series(100)
+    dividends = [0.0] * len(closes)
+    dividends[66] = 1.0
+    samples = build_symbol_samples("AAPL", dates, closes, volumes, dividends=dividends, horizon=5, min_context=60)
+    sample = samples[0]
+    expected = (closes[61] / closes[60]) * (closes[62] / closes[61]) * (closes[63] / closes[62]) * (closes[64] / closes[63]) * ((closes[65] + dividends[65]) / closes[64]) - 1.0
+    # The first sample's label ends at index 65; a dividend at 66 must not leak into it.
+    assert sample.target_return == pytest.approx(expected)
+
+
+def test_future_prices_do_not_change_an_earlier_panel_feature_row():
+    dates, closes, volumes = _series(300)
+    original = build_symbol_samples("AAPL", dates, closes, volumes, horizon=5, min_context=60)
+    altered = closes[:]
+    altered[200:] = [value * 4.0 for value in altered[200:]]
+    changed = build_symbol_samples("AAPL", dates, altered, volumes, horizon=5, min_context=60)
+    assert original[100].features == pytest.approx(changed[100].features)
+
+
+def test_fit_pipeline_uses_validation_weights_and_keeps_test_period_separate():
+    from research_models.ensemble import fit_research_ensemble
+
+    dates, closes, volumes = _series(900)
+    samples = build_symbol_samples("AAPL", dates, closes, volumes, horizon=5, min_context=60)
+
+    class ConstantClassifier:
+        def fit(self, matrix, labels, sample_weight=None):
+            self.classes_ = [0, 1]
+            self.rate = sum(labels) / len(labels)
+        def predict_proba(self, matrix):
+            return [[1.0 - self.rate, self.rate] for _ in matrix]
+
+    class MeanRegressor:
+        def fit(self, matrix, targets, sample_weight=None):
+            self.mean = sum(targets) / len(targets)
+        def predict(self, matrix):
+            return [self.mean for _ in matrix]
+
+    bundle, report = fit_research_ensemble(
+        samples,
+        factories={"constant_baseline": (ConstantClassifier, MeanRegressor)},
+        horizon_sessions=5,
+    )
+    assert bundle["horizon_sessions"] == 5
+    assert bundle["classifier_weights"] == {"constant_baseline": pytest.approx(1.0)}
+    assert report["split"]["train_last_label_end"] < report["split"]["validation_start"]
+    assert report["split"]["validation_last_label_end"] < report["split"]["test_start"]
+    assert report["test"]["ensemble"]["classification"]["n"] == report["split"]["test_samples"]
