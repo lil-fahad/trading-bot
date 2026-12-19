@@ -11,6 +11,9 @@ FEATURE_NAMES = (
     "trend_10", "trend_20", "trend_50", "rsi_14", "macd_hist_pct",
     "bollinger_percent_b_20", "volume_zscore_20", "volume_ratio_5",
     "drawdown_20", "up_fraction_20", "momentum_acceleration",
+    "market_return_5", "market_return_20", "market_return_60",
+    "relative_return_5", "relative_return_20", "relative_return_60",
+    "market_volatility_20", "relative_volatility_20", "market_trend_20", "market_drawdown_20",
 )
 
 
@@ -55,7 +58,11 @@ def _rsi(values: list[float], period: int = 14) -> float:
     return 100.0 - 100.0 / (1.0 + gain / loss)
 
 
-def feature_vector(closes: list[float], volumes: list[float | None] | None = None) -> tuple[float, ...]:
+def feature_vector(
+    closes: list[float],
+    volumes: list[float | None] | None = None,
+    market_closes: list[float] | None = None,
+) -> tuple[float, ...]:
     """Build one feature row using only the supplied history through its final bar."""
     prices = [float(value) for value in closes]
     if len(prices) < 61 or any(not math.isfinite(value) or value <= 0 for value in prices):
@@ -69,15 +76,22 @@ def feature_vector(closes: list[float], volumes: list[float | None] | None = Non
         if any(value is not None and (not math.isfinite(value) or value < 0) for value in volume_values):
             raise ValueError("volume values must be finite and non-negative")
 
+    market_prices = prices if market_closes is None else [float(value) for value in market_closes]
+    if len(market_prices) != len(prices) or any(not math.isfinite(value) or value <= 0 for value in market_prices):
+        raise ValueError("market benchmark history must align with closes and be finite and positive")
     last = prices[-1]
+    market_last = market_prices[-1]
     returns = [prices[index] / prices[index - 1] - 1.0 for index in range(1, len(prices))]
     log_returns = [math.log(prices[index] / prices[index - 1]) for index in range(1, len(prices))]
+    market_log_returns = [math.log(market_prices[index] / market_prices[index - 1]) for index in range(1, len(market_prices))]
     def ret(lag: int) -> float:
         return last / prices[-1 - lag] - 1.0
     def volatility(window: int) -> float:
         return _std(log_returns[-window:])
     def trend(window: int) -> float:
         return last / _mean(prices[-window:]) - 1.0
+    def market_ret(lag: int) -> float:
+        return market_last / market_prices[-1 - lag] - 1.0
 
     fast = _ema(prices, 12)
     slow = _ema(prices, 26)
@@ -103,6 +117,11 @@ def feature_vector(closes: list[float], volumes: list[float | None] | None = Non
         volume_ratio = volume_values[-1] / _mean(last5_volume) - 1.0
 
     peak20 = max(recent20)
+    market_vol20 = _std(market_log_returns[-20:])
+    relative_vol20 = 0.0 if market_vol20 == 0 else volatility(20) / market_vol20 - 1.0
+    market_recent20 = market_prices[-20:]
+    market_trend20 = market_last / _mean(market_recent20) - 1.0
+    market_drawdown20 = market_last / max(market_recent20) - 1.0
     up_fraction = sum(1 for value in returns[-20:] if value > 0) / min(20, len(returns))
     values = (
         ret(1), ret(2), ret(5), ret(10), ret(20), ret(60),
@@ -110,6 +129,9 @@ def feature_vector(closes: list[float], volumes: list[float | None] | None = Non
         trend(10), trend(20), trend(50), _rsi(prices[-15:]) / 100.0,
         macd_hist_pct, percent_b, volume_z, volume_ratio,
         last / peak20 - 1.0, up_fraction, ret(5) - ret(20) / 4.0,
+        market_ret(5), market_ret(20), market_ret(60),
+        ret(5) - market_ret(5), ret(20) - market_ret(20), ret(60) - market_ret(60),
+        market_vol20, relative_vol20, market_trend20, market_drawdown20,
     )
     if len(values) != len(FEATURE_NAMES) or any(not math.isfinite(value) for value in values):
         raise ValueError("feature engineering produced a non-finite or malformed row")
@@ -123,6 +145,7 @@ def build_symbol_samples(
     volumes: list[float | None] | None = None,
     *,
     dividends: list[float] | None = None,
+    market_closes: list[float] | None = None,
     horizon: int = 5,
     min_context: int = 60,
 ) -> list[PanelSample]:
@@ -141,14 +164,17 @@ def build_symbol_samples(
         raise ValueError("closes must be finite and positive")
     volume_values = [None] * len(prices) if volumes is None else list(volumes)
     dividend_values = [0.0] * len(prices) if dividends is None else [float(value) for value in dividends]
-    if len(volume_values) != len(prices) or len(dividend_values) != len(prices):
-        raise ValueError("dates, closes, volumes, and dividends must align")
+    market_values = prices if market_closes is None else [float(value) for value in market_closes]
+    if len(volume_values) != len(prices) or len(dividend_values) != len(prices) or len(market_values) != len(prices):
+        raise ValueError("dates, closes, volumes, dividends, and benchmark closes must align")
+    if any(not math.isfinite(value) or value <= 0 for value in market_values):
+        raise ValueError("benchmark closes must be finite and positive")
     if any(not math.isfinite(value) or value < 0 for value in dividend_values):
         raise ValueError("dividends must be finite and non-negative")
 
     samples = []
     for origin in range(min_context, len(prices) - horizon):
-        features = feature_vector(prices[: origin + 1], volume_values[: origin + 1])
+        features = feature_vector(prices[: origin + 1], volume_values[: origin + 1], market_values[: origin + 1])
         total_return_factor = 1.0
         for index in range(origin + 1, origin + horizon + 1):
             total_return_factor *= (prices[index] + dividend_values[index]) / prices[index - 1]
