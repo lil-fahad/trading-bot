@@ -46,7 +46,7 @@ MODEL_REGISTRY = {
         "chronos-3-small", "amazon/chronos-3-small", "chronos3", False,
         "General time-series pretraining", "2025-03-30", "apache-2.0",
         None, 311.0, "chronos-forecasting", "implemented",
-        "Larger general-purpose challenger; compare with Tiny to measure capacity benefit."
+        "Larger general-purpose challenger; audit training-data dates before defining a clean holdout."
     ),
     "granite-ttm-r2": ModelSpec(
         "granite-ttm-r2", "ibm-granite/granite-timeseries-ttm-r2",
