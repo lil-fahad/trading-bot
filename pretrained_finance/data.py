@@ -27,3 +27,14 @@ def compound_returns(returns: Sequence[float]) -> float:
     for value in values:
         factor *= 1.0 + value
     return factor - 1.0
+
+def prices_to_excess_returns(prices: Sequence[float], risk_free_returns: Sequence[float]) -> list[float]:
+    """Convert split-adjusted closes to daily returns relative to aligned risk-free returns."""
+    stock_returns = prices_to_simple_returns(prices)
+    rf = [float(value) for value in risk_free_returns]
+    if len(rf) != len(stock_returns):
+        raise ValueError("risk_free_returns must align one-for-one with daily stock returns.")
+    if any(not math.isfinite(value) or value <= -1.0 for value in rf):
+        raise ValueError("risk-free returns must be finite and greater than -100%.")
+    return [(1.0 + stock) / (1.0 + risk_free) - 1.0
+            for stock, risk_free in zip(stock_returns, rf)]
