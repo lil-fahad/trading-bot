@@ -47,6 +47,9 @@ jobs:
       - name: Install isolated research dependencies
         run: |
           python -m pip install --upgrade pip
+          # This benchmark is CPU-only; install the CPU wheel before the shared
+          # requirements so pip does not pull multi-GB CUDA runtime packages.
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu "torch>=2.6,<3"
           python -m pip install -r requirements-research.txt -r requirements-finance-models.txt
       - name: Run FinText Chronos versus XGBoost, LightGBM, and zero-excess baseline
         env:
