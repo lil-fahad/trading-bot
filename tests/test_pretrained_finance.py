@@ -63,3 +63,29 @@ def test_prices_to_excess_returns_uses_aligned_risk_free_series():
 def test_prices_to_excess_returns_rejects_misaligned_risk_free_series():
     with pytest.raises(ValueError, match="align one-for-one"):
         prices_to_excess_returns([100, 101, 102], [0.001])
+
+
+def test_chronos_adapter_batches_equal_length_contexts():
+    import torch
+    from pretrained_finance.chronos_adapter import ChronosReturnPredictor
+
+    class FakePipeline:
+        def __init__(self):
+            self.batch_sizes = []
+        def predict(self, context, prediction_length, num_samples):
+            self.batch_sizes.append(int(context.shape[0]))
+            base = context[:, -1].reshape(-1, 1, 1)
+            return base.expand(-1, num_samples, prediction_length)
+
+    pipeline = FakePipeline()
+    predictor = ChronosReturnPredictor(
+        "fintext-chronos-small-us-2023",
+        pipeline=pipeline,
+    )
+    contexts = [[0.001 * (i + 1)] * 8 for i in range(5)]
+    result = predictor.predict_many(contexts, 3, batch_size=2)
+
+    assert pipeline.batch_sizes == [2, 2, 1]
+    assert len(result) == 5
+    assert result[0] == pytest.approx([0.001, 0.001, 0.001])
+    assert result[-1] == pytest.approx([0.005, 0.005, 0.005])
