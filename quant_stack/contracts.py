@@ -146,9 +146,9 @@ class ForecastOutput:
         if not Decimal("0") <= confidence <= Decimal("1"):
             raise QuantStackError("Forecast confidence must be between 0 and 1.")
         if self.direction == "long" and expected <= 0:
-            raise DataQualityError("A long forecast requires a positive expected_return.")
+            raise DataQualityError("Forecast direction long requires a positive expected_return.")
         if self.direction == "short" and expected >= 0:
-            raise DataQualityError("A short forecast requires a negative expected_return.")
+            raise DataQualityError("Forecast direction short requires a negative expected_return.")
         object.__setattr__(self, "expected_return", expected)
         object.__setattr__(self, "confidence", confidence)
 
