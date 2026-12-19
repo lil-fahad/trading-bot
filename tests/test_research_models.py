@@ -123,3 +123,32 @@ def test_fit_pipeline_uses_validation_weights_and_keeps_test_period_separate():
     assert report["split"]["train_last_label_end"] < report["split"]["validation_start"]
     assert report["split"]["validation_last_label_end"] < report["split"]["test_start"]
     assert report["test"]["ensemble"]["classification"]["n"] == report["split"]["test_samples"]
+
+
+def test_inference_blends_trained_classifier_and_regressor_without_execution():
+    from research_models.ensemble import predict_from_bundle
+
+    class UpClassifier:
+        classes_ = [0, 1]
+        def predict_proba(self, matrix):
+            return [[0.1, 0.9] for _ in matrix]
+
+    class PositiveRegressor:
+        def predict(self, matrix):
+            return [0.025 for _ in matrix]
+
+    bundle = {
+        "format": "research-model-ensemble-v1",
+        "feature_names": list(FEATURE_NAMES),
+        "horizon_sessions": 5,
+        "classifier_weights": {"candidate": 1.0},
+        "regressor_weights": {"candidate": 1.0},
+        "models": {"candidate": {"classifier": UpClassifier(), "regressor": PositiveRegressor()}},
+    }
+    _, closes, volumes = _series(100)
+    result = predict_from_bundle(bundle, closes, volumes)
+    assert result["direction"] == "up"
+    assert result["probability_up"] == pytest.approx(0.9)
+    assert result["expected_return"] == pytest.approx(0.025)
+    assert result["horizon_sessions"] == 5
+    assert result["executed"] is False
