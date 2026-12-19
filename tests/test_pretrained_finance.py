@@ -145,7 +145,7 @@ def test_fintext_risk_free_loader_rejects_negative_yield(monkeypatch):
     import sys
     from datetime import date
     from types import SimpleNamespace
-    from scripts.run_fintext_benchmark import _fetch_risk_free
+    from pretrained_finance.risk_free import fetch_risk_free
 
     class FakeFrame:
         empty = False
@@ -158,4 +158,4 @@ def test_fintext_risk_free_loader_rejects_negative_yield(monkeypatch):
 
     monkeypatch.setitem(sys.modules, "yfinance", SimpleNamespace(Ticker=lambda symbol: FakeTicker()))
     with pytest.raises(ValueError, match="Invalid ^IRX yield observation"):
-        _fetch_risk_free(date(2024, 1, 1), date(2024, 6, 1))
+        fetch_risk_free(date(2024, 1, 1), date(2024, 6, 1))
