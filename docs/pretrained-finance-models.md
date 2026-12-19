@@ -27,7 +27,8 @@ holdout. Do not infer that newer or larger means better.
 
 FinText candidates were trained on excess returns, not raw price levels. The package therefore
 accepts daily simple returns and refuses to silently feed closing-price levels to these models.
-Use prices_to_simple_returns on split-adjusted closes. The model output is a forecast of its
+Use prices_to_excess_returns on split-adjusted closes with a date-aligned risk-free return series.
+Do not substitute raw stock returns for excess returns. The model output is a forecast of its
 trained return target; do not represent it as total-return price forecast without explicitly
 accounting for the risk-free or benchmark component used to define excess returns.
 
