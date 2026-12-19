@@ -84,18 +84,26 @@ def parse_yahoo_chart_payload(
         if not math.isfinite(close_value) or close_value <= 0:
             raise ForecastError(f"Yahoo Finance returned an invalid close for {ticker}.")
         volume = volumes[index] if index < len(volumes) else None
-        if volume is not None and (isinstance(volume, bool) or int(volume) < 0):
-            raise ForecastError(f"Yahoo Finance returned an invalid volume for {ticker}.")
-        event_key = str(int(float(timestamp)))
-        dividend_event = dividends.get(event_key) or {}
-        split_event = splits.get(event_key) or {}
-        dividend = dividend_event.get("amount", 0) or 0
-        numerator = split_event.get("numerator", 0) or 0
-        denominator = split_event.get("denominator", 0) or 0
-        split_ratio = (float(numerator) / float(denominator)) if numerator and denominator else 0
+        try:
+            if volume is not None and (isinstance(volume, bool) or int(volume) < 0):
+                raise ValueError("invalid volume")
+            event_key = str(int(float(timestamp)))
+            dividend_event = dividends.get(event_key) or {}
+            split_event = splits.get(event_key) or {}
+            dividend = float(dividend_event.get("amount", 0) or 0)
+            numerator = float(split_event.get("numerator", 0) or 0)
+            denominator = float(split_event.get("denominator", 0) or 0)
+            if not math.isfinite(dividend) or dividend < 0:
+                raise ValueError("invalid dividend")
+            if not math.isfinite(numerator) or not math.isfinite(denominator) or numerator < 0 or denominator < 0:
+                raise ValueError("invalid split")
+            split_ratio = numerator / denominator if numerator and denominator else 0
+            volume_text = "" if volume is None else str(int(volume))
+        except (TypeError, ValueError, ZeroDivisionError, OverflowError):
+            raise ForecastError(f"Yahoo Finance returned invalid volume or corporate actions for {ticker}.") from None
         lines.append(
             f"{session.isoformat()},{close_value:.12g},"
-            f"{'' if volume is None else int(volume)},{float(dividend):.12g},{split_ratio:.12g}"
+            f"{volume_text},{dividend:.12g},{split_ratio:.12g}"
         )
 
     if len(lines) == 1:
