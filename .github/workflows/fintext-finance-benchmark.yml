@@ -1,0 +1,70 @@
+name: fintext-finance-benchmark
+
+on:
+  push:
+    branches:
+      - fix/yahoo-corporate-action-date-mapping
+    paths:
+      - "scripts/run_fintext_benchmark.py"
+      - "pretrained_finance/**"
+      - "research_models/**"
+      - "pretrained_forecast/us_data.py"
+      - "requirements-finance-models.txt"
+      - "requirements-research.txt"
+      - ".github/workflows/fintext-finance-benchmark.yml"
+  workflow_dispatch:
+    inputs:
+      symbols:
+        description: Space-separated symbols (default is the full 24-symbol research universe)
+        required: false
+        default: "AAPL AMD AMZN AVGO COST CRM DIA GLD GOOGL INTC IWM JPM META MSFT NFLX NVDA ORCL QQQ SPY TLT TSLA UNH WMT XOM"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fintext-finance-benchmark
+  cancel-in-progress: false
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements-finance-models.txt
+            requirements-research.txt
+      - name: Install isolated research dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-research.txt -r requirements-finance-models.txt
+      - name: Run FinText Chronos versus XGBoost, LightGBM, and zero-excess baseline
+        env:
+          PYTHONPATH: .
+          HF_HOME: ${{ runner.temp }}/huggingface
+          SYMBOL_TEXT: ${{ inputs.symbols || 'AAPL AMD AMZN AVGO COST CRM DIA GLD GOOGL INTC IWM JPM META MSFT NFLX NVDA ORCL QQQ SPY TLT TSLA UNH WMT XOM' }}
+        run: |
+          set -euo pipefail
+          read -r -a SYMBOLS <<< "$SYMBOL_TEXT"
+          python scripts/run_fintext_benchmark.py \
+            --symbols "${SYMBOLS[@]}" \
+            --start 2011-01-01 \
+            --end 2026-12-21 \
+            --cache-dir models/pretrained/finance \
+            --output artifacts/fintext-benchmark
+      - name: Upload immutable model lock and benchmark reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fintext-finance-benchmark-${{ github.run_id }}
+          path: |
+            artifacts/fintext-benchmark/
+            models/pretrained/finance/finance-model-lock.json
+          if-no-files-found: warn
+          retention-days: 30
