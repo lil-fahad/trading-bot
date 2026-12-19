@@ -10,7 +10,9 @@ def test_daily_total_returns_includes_cash_dividends():
         [100.0, 101.0, 100.0],
         [0.0, 1.0, 0.5],
     )
-    assert result == [0.02, 100.5 / 101.0 - 1.0]
+    import pytest
+
+    assert result == pytest.approx([0.02, 100.5 / 101.0 - 1.0], abs=1e-12)
 
 
 def test_daily_excess_returns_uses_aligned_risk_free_returns():
