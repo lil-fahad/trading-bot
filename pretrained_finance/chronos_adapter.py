@@ -77,27 +77,45 @@ class ChronosReturnPredictor:
         self._pipeline = pipeline_cls.from_pretrained(self.spec.repo_id, **kwargs)
         return self._pipeline
 
-    def __call__(self, context_returns: list[float], horizon: int) -> list[float]:
-        if not context_returns or type(horizon) is not int or horizon < 1:
-            raise ValueError("A non-empty return context and positive integer horizon are required.")
-        if any(not isinstance(value, (int, float)) for value in context_returns):
-            raise ValueError("Return context must be numeric.")
+    def predict_many(
+        self, contexts: list[list[float]], horizon: int, *, batch_size: int = 16
+    ) -> list[list[float]]:
+        """Forecast equal-length return contexts in batches to reduce inference overhead."""
+        import math
+
+        if not contexts or type(horizon) is not int or horizon < 1:
+            raise ValueError("Non-empty return contexts and a positive integer horizon are required.")
+        if type(batch_size) is not int or batch_size < 1:
+            raise ValueError("batch_size must be a positive integer.")
+        normalized = [[float(value) for value in context] for context in contexts]
+        if any(not context for context in normalized):
+            raise ValueError("Every return context must be non-empty.")
+        if len({len(context) for context in normalized}) != 1:
+            raise ValueError("Batched return contexts must have equal lengths.")
+        if any(not math.isfinite(value) or value <= -1.0 for context in normalized for value in context):
+            raise ValueError("Return contexts must contain finite simple returns greater than -100%.")
         pipeline = self._pipeline or self._load()
         try:
             import torch
-            context = torch.tensor(context_returns, dtype=torch.float32)
         except ImportError as exc:
             raise FinanceModelError("PyTorch is required for Chronos inference.") from exc
-        samples = pipeline.predict(context, prediction_length=horizon, num_samples=100)
-        if getattr(samples, "ndim", None) == 3:
-            median = samples[0].median(dim=0).values
-        elif getattr(samples, "ndim", None) == 2:
-            median = samples.median(dim=0).values
-        else:
-            raise FinanceModelError("Chronos returned an unexpected sample tensor shape.")
-        result = [float(value) for value in median.detach().cpu().tolist()]
-        if len(result) != horizon:
-            raise FinanceModelError("Chronos returned a short forecast.")
-        if any(not __import__("math").isfinite(value) or value <= -1.0 for value in result):
-            raise FinanceModelError("Chronos returned invalid simple-return predictions.")
-        return result
+        output: list[list[float]] = []
+        for offset in range(0, len(normalized), batch_size):
+            batch = torch.tensor(normalized[offset:offset + batch_size], dtype=torch.float32)
+            samples = pipeline.predict(batch, prediction_length=horizon, num_samples=100)
+            if getattr(samples, "ndim", None) == 3:
+                medians = samples.median(dim=1).values
+            elif getattr(samples, "ndim", None) == 2 and len(batch) == 1:
+                medians = samples.median(dim=0).values.unsqueeze(0)
+            else:
+                raise FinanceModelError("Chronos returned an unexpected batched sample tensor shape.")
+            rows = medians.detach().cpu().tolist()
+            if len(rows) != len(batch) or any(len(row) != horizon for row in rows):
+                raise FinanceModelError("Chronos returned a short or malformed batched forecast.")
+            if any(not math.isfinite(float(value)) or float(value) <= -1.0 for row in rows for value in row):
+                raise FinanceModelError("Chronos returned invalid simple-return predictions.")
+            output.extend([[float(value) for value in row] for row in rows])
+        return output
+
+    def __call__(self, context_returns: list[float], horizon: int) -> list[float]:
+        return self.predict_many([context_returns], horizon)[0]
