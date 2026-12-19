@@ -138,7 +138,7 @@ def test_inference_blends_trained_classifier_and_regressor_without_execution():
             return [0.025 for _ in matrix]
 
     bundle = {
-        "format": "research-model-ensemble-v1",
+        "format": "research-model-ensemble-v2",
         "feature_names": list(FEATURE_NAMES),
         "horizon_sessions": 5,
         "classifier_weights": {"candidate": 1.0},
