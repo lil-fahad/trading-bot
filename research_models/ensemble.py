@@ -16,7 +16,7 @@ def inverse_error_weights(scores: dict[str, float], epsilon: float = 1e-8) -> di
 
 
 def model_factories(seed: int = 42) -> dict:
-    """Return four diverse CPU model families; sklearn is a research-only extra."""
+    """Return five diverse CPU model families; all dependencies are research-only."""
     try:
         from sklearn.ensemble import ExtraTreesClassifier, ExtraTreesRegressor
         from sklearn.ensemble import HistGradientBoostingClassifier, HistGradientBoostingRegressor
@@ -143,7 +143,7 @@ def _symbol_sample_weights(samples) -> list[float]:
     return [value * scale for value in raw]
 
 
-def fit_research_ensemble(samples, factories: dict | None = None, seed: int = 42, horizon_sessions: int = 5) -> tuple[dict, dict]:
+def fit_research_ensemble(samples, factories: dict | None = None, seed: int = 42, horizon_sessions: int = 5, market_context_symbol: str | None = None) -> tuple[dict, dict]:
     """Fit model zoo on train, choose blend weights on validation, report untouched test."""
     from .splits import chronological_split
 
@@ -231,6 +231,7 @@ def fit_research_ensemble(samples, factories: dict | None = None, seed: int = 42
         "format": "research-model-ensemble-v1",
         "feature_names": list(FEATURE_NAMES),
         "horizon_sessions": int(horizon_sessions),
+        "market_context_symbol": market_context_symbol,
         "classifier_weights": classifier_weights,
         "regressor_weights": regressor_weights,
         "models": models,
@@ -259,6 +260,8 @@ def predict_from_bundle(
     regressor_weights = bundle.get("regressor_weights")
     if not isinstance(models, dict) or not models or not isinstance(classifier_weights, dict) or not isinstance(regressor_weights, dict):
         raise ValueError("model bundle is missing trained models or blend weights")
+    if bundle.get("market_context_symbol") and market_closes is None:
+        raise ValueError("bundle requires aligned market benchmark history")
     features = [list(feature_vector(closes, volumes, market_closes))]
     classifier_outputs = {}
     regressor_outputs = {}
