@@ -34,7 +34,7 @@ def resolve_revision(repo_id: str, *, cache_dir: str | Path, local_files_only: b
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             json.dump(lock, handle, indent=2, sort_keys=True)
-            handle.write("\\n")
+            handle.write("\n")
         os.replace(temporary, lock_path)
     finally:
         if os.path.exists(temporary):
