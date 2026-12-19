@@ -1,0 +1,65 @@
+from __future__ import annotations
+import json
+import pytest
+from pretrained_finance.data import prices_to_simple_returns, prices_to_excess_returns, compound_returns
+from pretrained_finance.evaluation import evaluate_walk_forward
+from pretrained_finance.registry import MODEL_REGISTRY, get_model, list_models
+from pretrained_finance.chronos_adapter import FinanceModelError, resolve_revision, ChronosReturnPredictor
+
+def test_registry_prioritizes_finance_native_models_and_tracks_adapter_status():
+    candidates = list_models(finance_native=True)
+    assert {item.key for item in candidates} == {
+        "fintext-chronos-small-us-2023", "fintext-timesfm-20m-us-2023"
+    }
+    assert get_model("fintext-chronos-small-us-2023").adapter_status == "implemented"
+    assert get_model("fintext-timesfm-20m-us-2023").adapter_status == "metadata-only"
+
+def test_price_to_simple_returns_is_exact():
+    assert prices_to_simple_returns([100, 110, 99]) == pytest.approx([0.10, -0.10])
+
+def test_compound_returns_matches_holding_period_return():
+    assert compound_returns([0.10, -0.10]) == pytest.approx(-0.01)
+
+def test_finance_evaluator_uses_non_overlapping_origins_and_zero_baseline():
+    values = [0.001, -0.001, 0.002, 0.0] * 8
+    result = evaluate_walk_forward(values, horizon=4, min_context=8,
+                                   predictor=lambda context, horizon: [0.0] * horizon)
+    assert result["n"] == 6
+    assert result["overlap_policy"] == "non-overlapping"
+    assert result["mae"] == pytest.approx(result["zero_baseline_mae"])
+
+def test_finance_evaluator_rejects_wrong_prediction_horizon():
+    with pytest.raises(ValueError, match="wrong forecast horizon"):
+        evaluate_walk_forward([0.01] * 20, horizon=3, min_context=5,
+                              predictor=lambda context, horizon: [0.01])
+
+def test_revision_lock_requires_full_immutable_sha_offline(tmp_path):
+    with pytest.raises(FinanceModelError, match="No immutable revision"):
+        resolve_revision("FinText/Chronos_Small_2023_US", cache_dir=tmp_path, local_files_only=True)
+    (tmp_path / "finance-model-lock.json").write_text(
+        json.dumps({"FinText/Chronos_Small_2023_US": "a" * 40}), encoding="utf-8"
+    )
+    assert resolve_revision("FinText/Chronos_Small_2023_US", cache_dir=tmp_path, local_files_only=True) == "a" * 40
+
+def test_timesfm_fintext_is_not_silently_loaded_without_validated_adapter():
+    with pytest.raises(FinanceModelError, match="does not have a validated runtime adapter"):
+        ChronosReturnPredictor("fintext-timesfm-20m-us-2023")
+
+def test_registry_has_only_approved_licenses():
+    assert all(item.license == "apache-2.0" for item in MODEL_REGISTRY.values())
+
+def test_finance_evaluator_can_start_on_explicit_holdout_index():
+    values = [0.001] * 30
+    result = evaluate_walk_forward(
+        values, horizon=5, min_context=10, start_index=20,
+        predictor=lambda context, horizon: [0.001] * horizon,
+    )
+    assert [row["origin"] for row in result["rows"]] == [20, 25]
+
+def test_prices_to_excess_returns_uses_aligned_risk_free_series():
+    result = prices_to_excess_returns([100, 110, 121], [0.01, 0.01])
+    assert result == pytest.approx([(1.10 / 1.01) - 1, (1.10 / 1.01) - 1])
+
+def test_prices_to_excess_returns_rejects_misaligned_risk_free_series():
+    with pytest.raises(ValueError, match="align one-for-one"):
+        prices_to_excess_returns([100, 101, 102], [0.001])

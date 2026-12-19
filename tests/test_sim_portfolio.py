@@ -101,7 +101,12 @@ class SimulateTests(unittest.TestCase):
         )
         self.assertEqual(result.lots, ())
         self.assertEqual(result.scores[0].status, "rejected")
+        self.assertEqual(
+            result.scores[0].reject_reason,
+            "short positions are disabled by portfolio configuration",
+        )
         self.assertEqual(result.cash, Decimal("10000.00"))
+
     def test_signal_close_matches_buy_and_hold_and_drawdown(self):
         series = bars("AAPL", ["100", "150", "120", "130"])
         result = simulate(
