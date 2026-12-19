@@ -141,12 +141,15 @@ def test_inference_blends_trained_classifier_and_regressor_without_execution():
         "format": "research-model-ensemble-v2",
         "feature_names": list(FEATURE_NAMES),
         "horizon_sessions": 5,
+        "market_context_symbol": "SPY",
         "classifier_weights": {"candidate": 1.0},
         "regressor_weights": {"candidate": 1.0},
         "models": {"candidate": {"classifier": UpClassifier(), "regressor": PositiveRegressor()}},
     }
     _, closes, volumes = _series(100)
-    result = predict_from_bundle(bundle, closes, volumes)
+    with pytest.raises(ValueError, match="market benchmark"):
+        predict_from_bundle(bundle, closes, volumes)
+    result = predict_from_bundle(bundle, closes, volumes, market_closes=closes)
     assert result["direction"] == "up"
     assert result["probability_up"] == pytest.approx(0.9)
     assert result["expected_return"] == pytest.approx(0.025)
