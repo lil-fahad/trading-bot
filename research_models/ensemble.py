@@ -92,7 +92,7 @@ def _symbol_sample_weights(samples) -> list[float]:
     return [value * scale for value in raw]
 
 
-def fit_research_ensemble(samples, factories: dict | None = None, seed: int = 42) -> tuple[dict, dict]:
+def fit_research_ensemble(samples, factories: dict | None = None, seed: int = 42, horizon_sessions: int = 5) -> tuple[dict, dict]:
     """Fit model zoo on train, choose blend weights on validation, report untouched test."""
     from .splits import chronological_split
 
@@ -178,7 +178,7 @@ def fit_research_ensemble(samples, factories: dict | None = None, seed: int = 42
     bundle = {
         "format": "research-model-ensemble-v1",
         "feature_names": list(__import__("research_models.panel", fromlist=["FEATURE_NAMES"]).FEATURE_NAMES),
-        "horizon_sessions": max(item.origin_index for item in samples) * 0 + 5,
+        "horizon_sessions": int(horizon_sessions),
         "classifier_weights": classifier_weights,
         "regressor_weights": regressor_weights,
         "models": models,
