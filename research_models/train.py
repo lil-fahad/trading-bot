@@ -153,6 +153,9 @@ def render_report(report: dict) -> str:
         "| Balanced accuracy | "
         f"{report['metrics']['test']['ensemble']['classification']['balanced_accuracy']:.4f} | "
         f"{report['metrics']['test']['baselines']['training_base_rate']['balanced_accuracy']:.4f} |",
+        "| ROC AUC (higher is better) | "
+        f"{report['metrics']['test']['ensemble']['classification']['roc_auc']:.4f} | "
+        f"{report['metrics']['test']['baselines']['training_base_rate']['roc_auc']:.4f} |",
         "| Brier score (lower is better) | "
         f"{report['metrics']['test']['ensemble']['classification']['brier']:.4f} | "
         f"{report['metrics']['test']['baselines']['training_base_rate']['brier']:.4f} |",
@@ -165,16 +168,30 @@ def render_report(report: dict) -> str:
         "",
         "## Individual model families",
         "",
-        "| Model | Direction accuracy | Balanced accuracy | Brier | Return MAE |",
-        "|---|---:|---:|---:|---:|",
+        "| Model | Direction accuracy | Balanced accuracy | ROC AUC | Brier | Return MAE |",
+        "|---|---:|---:|---:|---:|---:|",
     ]
     for name, metrics in report["metrics"]["test"]["individual_models"].items():
         lines.append(
             f"| {name} | {metrics['classification']['accuracy']:.4f} | "
             f"{metrics['classification']['balanced_accuracy']:.4f} | "
+            f"{metrics['classification']['roc_auc']:.4f} | "
             f"{metrics['classification']['brier']:.4f} | {metrics['regression']['mae']:.6f} |"
         )
     lines.extend([
+        "",
+        "## Selective long-signal diagnostics",
+        "",
+        "| Probability threshold | Coverage (two-sided) | Direction accuracy | Long signals | Long hit rate | Mean net long return |",
+        "|---:|---:|---:|---:|---:|---:|",
+        *[
+            f"| {threshold} | {values['coverage']:.3f} | "
+            f"{'' if values['direction_accuracy'] is None else f'{values[\'direction_accuracy\']:.4f}'} | "
+            f"{values['long_signals']} | "
+            f"{'' if values['long_hit_rate'] is None else f'{values[\'long_hit_rate\']:.4f}'} | "
+            f"{'' if values['long_mean_net_return_after_12bps_round_trip'] is None else f'{values[\'long_mean_net_return_after_12bps_round_trip\']:.5f}'} |"
+            for threshold, values in report["metrics"]["test"]["selective_signals"].items()
+        ],
         "",
         "## Validation-selected blend weights",
         "",
@@ -183,8 +200,10 @@ def render_report(report: dict) -> str:
         "## Data quality and limitations",
         "",
         "- Forward labels include cash dividends; Yahoo closes are split-adjusted.",
+        "- SPY market-regime and relative-strength features are aligned by session date and use only history available at the signal date.",
         "- Global chronological split; forward labels crossing train/validation or validation/test boundaries are purged.",
         "- Model weights and blend weights are fitted/selected without using the final test labels.",
+        "- Selective long-signal diagnostics deduct 12 bps round-trip costs; they are still not a full portfolio simulation.",
         "- Universe is a present-day liquid-symbol list, so survivorship and selection bias remain.",
         "- Daily price data do not include point-in-time fundamentals, intraday order-book data, or historical options chains.",
         "- Test metrics are forecast diagnostics, not a costed portfolio return or a guarantee of future accuracy.",
