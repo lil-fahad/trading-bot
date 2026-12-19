@@ -133,3 +133,12 @@ def test_browser_collector_opens_yahoo_history_then_reads_chart_in_same_session(
     assert "events=div%2Csplits" in navigations[1]
     assert [row["close"] for row in rows] == ["680.25", "681.5"]
     assert browser_state["closed"] is True
+
+
+@pytest.mark.parametrize("invalid_volume", [1.5, -1, True, "1.5"])
+def test_parse_yahoo_chart_payload_rejects_non_integer_or_negative_volume(invalid_volume):
+    payload = _payload()
+    payload["chart"]["result"][0]["indicators"]["quote"][0]["volume"][0] = invalid_volume
+
+    with pytest.raises(ForecastError, match="volume or corporate actions"):
+        parse_yahoo_chart_payload(payload, "SPY")
