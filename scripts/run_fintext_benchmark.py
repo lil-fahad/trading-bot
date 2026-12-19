@@ -37,13 +37,26 @@ def _fetch_risk_free(start: date, end: date) -> dict[str, float]:
         raise RuntimeError("Yahoo Finance returned no ^IRX 13-week T-bill observations.")
     result: dict[str, float] = {}
     for stamp, row in frame.iterrows():
-        yield_pct = float(row["Close"])
+        raw_yield = row.get("Close")
+        # Yahoo's ^IRX series can contain sparse NaN rows. They are missing
+        # observations, not invalid negative rates; omit them and forward-fill
+        # only the most recent valid prior observation during date alignment.
+        if raw_yield is None:
+            continue
+        try:
+            yield_pct = float(raw_yield)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"Malformed ^IRX yield observation at {stamp!s}.") from exc
+        if math.isnan(yield_pct):
+            continue
         if not math.isfinite(yield_pct) or yield_pct < 0:
-            raise ValueError("Invalid ^IRX yield observation.")
+            raise ValueError(f"Invalid ^IRX yield observation at {stamp!s}: {yield_pct!r}.")
         annual_rate = yield_pct / 100.0
         result[str(stamp)[:10]] = (1.0 + annual_rate) ** (1.0 / 252.0) - 1.0
     if len(result) < 100:
-        raise RuntimeError("Insufficient ^IRX history for the requested benchmark.")
+        raise RuntimeError(
+            f"Insufficient valid ^IRX history for the requested benchmark: {len(result)} observations."
+        )
     return result
 
 
