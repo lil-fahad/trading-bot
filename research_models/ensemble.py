@@ -43,8 +43,8 @@ def model_factories(seed: int = 42) -> dict:
             lambda: XGBRegressor(n_estimators=350, max_depth=4, learning_rate=0.03, subsample=0.85, colsample_bytree=0.85, min_child_weight=10, reg_lambda=5.0, tree_method="hist", objective="reg:squarederror", n_jobs=-1, random_state=seed),
         ),
         "lightgbm": (
-            lambda: LGBMClassifier(n_estimators=350, num_leaves=15, learning_rate=0.03, subsample=0.85, colsample_bytree=0.85, reg_lambda=5.0, verbosity=-1, n_jobs=-1, random_state=seed),
-            lambda: LGBMRegressor(n_estimators=350, num_leaves=15, learning_rate=0.03, subsample=0.85, colsample_bytree=0.85, reg_lambda=5.0, verbosity=-1, n_jobs=-1, random_state=seed),
+            lambda: LGBMClassifier(n_estimators=350, num_leaves=15, learning_rate=0.03, subsample=0.85, subsample_freq=1, colsample_bytree=0.85, reg_lambda=5.0, verbosity=-1, n_jobs=-1, random_state=seed),
+            lambda: LGBMRegressor(n_estimators=350, num_leaves=15, learning_rate=0.03, subsample=0.85, subsample_freq=1, colsample_bytree=0.85, reg_lambda=5.0, verbosity=-1, n_jobs=-1, random_state=seed),
         ),
     }
 
