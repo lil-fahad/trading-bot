@@ -55,14 +55,14 @@ Example after the immutable revision has been resolved online once:
     from pretrained_finance.data import prices_to_simple_returns
     from pretrained_finance.evaluation import evaluate_walk_forward
 
-    daily_returns = prices_to_simple_returns(split_adjusted_closes)
+    daily_returns = prices_to_excess_returns(split_adjusted_closes, aligned_daily_risk_free_returns)
     predictor = ChronosReturnPredictor(
         "fintext-chronos-small-us-2023",
         cache_dir="models/pretrained/finance",
         local_files_only=False,
     )
     report = evaluate_walk_forward(
-        daily_returns, horizon=5, min_context=512, predictor=predictor,
+        daily_returns, horizon=5, min_context=512, start_index=holdout_start_index, predictor=predictor,
     )
 
 ## Acceptance gates
