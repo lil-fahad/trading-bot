@@ -128,6 +128,10 @@ def download_panel(symbols, start: date, end_exclusive: date, source: str, outpu
         raise RuntimeError("Too few symbols remained after market-context feature generation.")
     return all_samples, manifest, failures
 
+def _format_metric(value, digits: int = 4) -> str:
+    return "" if value is None else f"{float(value):.{digits}f}"
+
+
 def render_report(report: dict) -> str:
     lines = [
         "# Multi-model research training",
@@ -186,10 +190,10 @@ def render_report(report: dict) -> str:
         "|---:|---:|---:|---:|---:|---:|",
         *[
             f"| {threshold} | {values['coverage']:.3f} | "
-            f"{'' if values['direction_accuracy'] is None else f'{values[\'direction_accuracy\']:.4f}'} | "
+            f"{_format_metric(values['direction_accuracy'])} | "
             f"{values['long_signals']} | "
-            f"{'' if values['long_hit_rate'] is None else f'{values[\'long_hit_rate\']:.4f}'} | "
-            f"{'' if values['long_mean_net_return_after_12bps_round_trip'] is None else f'{values[\'long_mean_net_return_after_12bps_round_trip\']:.5f}'} |"
+            f"{_format_metric(values['long_hit_rate'])} | "
+            f"{_format_metric(values['long_mean_net_return_after_12bps_round_trip'], 5)} |"
             for threshold, values in report["metrics"]["test"]["selective_signals"].items()
         ],
         "",
