@@ -143,14 +143,17 @@ def test_fintext_risk_free_loader_skips_nan_yahoo_rows(monkeypatch):
 
 def test_fintext_risk_free_loader_accepts_valid_negative_yield(monkeypatch):
     import sys
-    from datetime import date
+    from datetime import date, timedelta
     from types import SimpleNamespace
     from pretrained_finance.risk_free import fetch_risk_free
 
     class FakeFrame:
         empty = False
         def iterrows(self):
-            yield date(2024, 1, 1), {"Close": -0.1}
+            start = date(2024, 1, 1)
+            for index in range(100):
+                yield start + timedelta(days=index), {"Close": 4.5}
+            yield start + timedelta(days=100), {"Close": -0.1}
 
     class FakeTicker:
         def history(self, **kwargs):
@@ -158,5 +161,5 @@ def test_fintext_risk_free_loader_accepts_valid_negative_yield(monkeypatch):
 
     monkeypatch.setitem(sys.modules, "yfinance", SimpleNamespace(Ticker=lambda symbol: FakeTicker()))
     result = fetch_risk_free(date(2024, 1, 1), date(2024, 6, 1))
-    assert len(result) == 1
-    assert next(iter(result.values())) < 0
+    assert len(result) == 101
+    assert any(value < 0 for value in result.values())
