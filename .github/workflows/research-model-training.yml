@@ -13,7 +13,7 @@ on:
       years:
         description: Historical daily lookback (5-20 years)
         required: true
-        default: "10"
+        default: "15"
         type: string
       symbols:
         description: Space-separated US tickers (at least 12)
@@ -49,7 +49,7 @@ jobs:
       - name: Train pooled multi-model ensemble on historical US market data
         env:
           PYTHONPATH: .
-          YEARS: ${{ inputs.years || '10' }}
+          YEARS: ${{ inputs.years || '15' }}
           SYMBOL_TEXT: ${{ inputs.symbols || 'AAPL MSFT NVDA AMZN GOOGL META TSLA AVGO AMD JPM XOM UNH COST WMT NFLX ORCL CRM INTC SPY QQQ IWM DIA TLT GLD' }}
         run: |
           set -euo pipefail
