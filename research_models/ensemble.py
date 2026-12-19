@@ -189,3 +189,47 @@ def fit_research_ensemble(samples, factories: dict | None = None, seed: int = 42
         "seed": seed,
     }
     return bundle, report
+
+
+def predict_from_bundle(bundle: dict, closes: list[float], volumes: list[float | None] | None = None) -> dict:
+    """Run the trained model zoo on one causal history prefix."""
+    from .panel import feature_vector
+
+    if bundle.get("format") != "research-model-ensemble-v1":
+        raise ValueError("unrecognised research ensemble bundle")
+    if bundle.get("feature_names") != list(FEATURE_NAMES):
+        raise ValueError("model bundle feature schema does not match this runtime")
+    models = bundle.get("models")
+    classifier_weights = bundle.get("classifier_weights")
+    regressor_weights = bundle.get("regressor_weights")
+    if not isinstance(models, dict) or not models or not isinstance(classifier_weights, dict) or not isinstance(regressor_weights, dict):
+        raise ValueError("model bundle is missing trained models or blend weights")
+    features = [list(feature_vector(closes, volumes))]
+    classifier_outputs = {}
+    regressor_outputs = {}
+    for name, pair in models.items():
+        if name not in classifier_weights or name not in regressor_weights:
+            raise ValueError("model bundle weights do not cover every model")
+        classifier_outputs[name] = _positive_probability(pair["classifier"], features)[0]
+        regressor_outputs[name] = float(pair["regressor"].predict(features)[0])
+        if not math.isfinite(classifier_outputs[name]) or not 0.0 <= classifier_outputs[name] <= 1.0:
+            raise ValueError("classifier returned an invalid probability")
+        if not math.isfinite(regressor_outputs[name]):
+            raise ValueError("regressor returned a non-finite expected return")
+    p_up = sum(float(classifier_weights[name]) * classifier_outputs[name] for name in models)
+    expected_return = sum(float(regressor_weights[name]) * regressor_outputs[name] for name in models)
+    if not math.isfinite(p_up) or not 0.0 <= p_up <= 1.0 or not math.isfinite(expected_return):
+        raise ValueError("ensemble output is invalid")
+    direction = "up" if p_up >= 0.55 and expected_return > 0 else (
+        "down" if p_up <= 0.45 and expected_return < 0 else "flat"
+    )
+    return {
+        "direction": direction,
+        "probability_up": p_up,
+        "expected_return": expected_return,
+        "confidence": min(1.0, abs(p_up - 0.5) * 2.0),
+        "horizon_sessions": int(bundle["horizon_sessions"]),
+        "model_probabilities": classifier_outputs,
+        "model_returns": regressor_outputs,
+        "executed": False,
+    }
