@@ -80,3 +80,49 @@ def test_pretrained_adapter_is_lazy_and_maps_existing_forecast_signal():
     assert result.direction == "long"
     assert result.model_id == "chronos-bolt-tiny"
     assert calls == [("AAPL", 2)]
+
+
+
+def test_paper_adapter_binds_replay_to_requested_horizon(monkeypatch, tmp_path):
+    from quant_stack.adapters.paper import SimPortfolioPaperAdapter
+    from sim_portfolio import SimulatedPortfolio
+
+    seen_horizons = []
+
+    class HorizonAwareForecaster:
+        horizon = 5
+        rebalance_every = 3
+
+        def forecast(self, symbol, price_bars):
+            return None
+
+        def forecast_with_horizon(self, symbol, price_bars, horizon):
+            seen_horizons.append(horizon)
+            return None
+
+    def fake_replay(ledger_path, portfolio_id, bars, forecaster, **kwargs):
+        forecaster.forecast("AAPL", bars)
+        return {"total_return": "0.0"}
+
+    monkeypatch.setattr(SimulatedPortfolio, "replay", staticmethod(fake_replay))
+    history = MarketHistory(
+        "AAPL",
+        (MarketBar(date(2026, 12, 15), Decimal("100")),),
+        __import__("quant_stack").DataProvenance(
+            "fixture",
+            __import__("datetime").datetime.now(__import__("datetime").timezone.utc),
+            date(2026, 12, 15),
+            date(2026, 12, 15),
+            "AAPL",
+            "USD",
+            True,
+            1,
+            "e" * 64,
+        ),
+    )
+    request = QuantRunRequest("AAPL", date(2026, 12, 15), date(2026, 12, 15), horizon=9)
+    adapter = SimPortfolioPaperAdapter(ledger_dir=tmp_path)
+    result = adapter.replay(history, request, HorizonAwareForecaster())
+
+    assert result == {"total_return": "0.0"}
+    assert seen_horizons == [9]
