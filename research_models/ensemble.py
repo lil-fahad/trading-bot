@@ -1,0 +1,189 @@
+"""Validation-weighted classifier/regressor ensemble with lazy scikit-learn imports."""
+from __future__ import annotations
+
+import math
+
+
+def inverse_error_weights(scores: dict[str, float], epsilon: float = 1e-8) -> dict[str, float]:
+    valid = {name: float(score) for name, score in scores.items() if math.isfinite(float(score)) and float(score) >= 0}
+    if not valid:
+        raise ValueError("at least one finite non-negative validation score is required")
+    inverse = {name: 1.0 / max(score, epsilon) for name, score in valid.items()}
+    total = sum(inverse.values())
+    return {name: value / total for name, value in inverse.items()}
+
+
+def model_factories(seed: int = 42) -> dict:
+    """Return four diverse CPU model families; sklearn is a research-only extra."""
+    try:
+        from sklearn.ensemble import ExtraTreesClassifier, ExtraTreesRegressor
+        from sklearn.ensemble import HistGradientBoostingClassifier, HistGradientBoostingRegressor
+        from sklearn.ensemble import RandomForestClassifier, RandomForestRegressor
+    except ImportError as exc:
+        raise RuntimeError("Install requirements-research.txt to train supervised models") from exc
+    return {
+        "hist_gradient_boosting": (
+            lambda: HistGradientBoostingClassifier(max_iter=180, learning_rate=0.06, max_leaf_nodes=15, l2_regularization=2.0, random_state=seed),
+            lambda: HistGradientBoostingRegressor(max_iter=180, learning_rate=0.06, max_leaf_nodes=15, l2_regularization=2.0, random_state=seed),
+        ),
+        "extra_trees": (
+            lambda: ExtraTreesClassifier(n_estimators=220, min_samples_leaf=25, max_features=0.85, class_weight="balanced", n_jobs=-1, random_state=seed),
+            lambda: ExtraTreesRegressor(n_estimators=220, min_samples_leaf=25, max_features=0.85, n_jobs=-1, random_state=seed),
+        ),
+        "random_forest": (
+            lambda: RandomForestClassifier(n_estimators=220, min_samples_leaf=25, max_features=0.85, class_weight="balanced_subsample", n_jobs=-1, random_state=seed),
+            lambda: RandomForestRegressor(n_estimators=220, min_samples_leaf=25, max_features=0.85, n_jobs=-1, random_state=seed),
+        ),
+    }
+
+
+def _positive_probability(model, matrix) -> list[float]:
+    classes = list(model.classes_)
+    if 1 not in classes:
+        return [0.0] * len(matrix)
+    column = classes.index(1)
+    return [float(row[column]) for row in model.predict_proba(matrix)]
+
+
+def _classification_metrics(actual: list[int], probabilities: list[float]) -> dict:
+    clipped = [min(1.0 - 1e-12, max(1e-12, value)) for value in probabilities]
+    predicted = [int(value >= 0.5) for value in clipped]
+    positives = sum(actual)
+    negatives = len(actual) - positives
+    tp = sum(1 for y, p in zip(actual, predicted) if y == 1 and p == 1)
+    tn = sum(1 for y, p in zip(actual, predicted) if y == 0 and p == 0)
+    fp = sum(1 for y, p in zip(actual, predicted) if y == 0 and p == 1)
+    fn = sum(1 for y, p in zip(actual, predicted) if y == 1 and p == 0)
+    recalls = []
+    if positives:
+        recalls.append(tp / positives)
+    if negatives:
+        recalls.append(tn / negatives)
+    return {
+        "n": len(actual),
+        "accuracy": (tp + tn) / len(actual) if actual else None,
+        "balanced_accuracy": sum(recalls) / len(recalls) if recalls else None,
+        "precision": tp / (tp + fp) if tp + fp else None,
+        "recall": tp / positives if positives else None,
+        "brier": sum((p - y) ** 2 for y, p in zip(actual, clipped)) / len(actual) if actual else None,
+        "log_loss": -sum(y * math.log(p) + (1 - y) * math.log(1 - p) for y, p in zip(actual, clipped)) / len(actual) if actual else None,
+        "positive_rate": positives / len(actual) if actual else None,
+    }
+
+
+def _regression_metrics(actual: list[float], predicted: list[float]) -> dict:
+    errors = [prediction - target for target, prediction in zip(actual, predicted)]
+    return {
+        "n": len(actual),
+        "mae": sum(abs(error) for error in errors) / len(errors) if errors else None,
+        "rmse": math.sqrt(sum(error * error for error in errors) / len(errors)) if errors else None,
+        "directional_accuracy": sum(1 for target, prediction in zip(actual, predicted) if (target > 0) == (prediction > 0)) / len(actual) if actual else None,
+        "mean_actual_return": sum(actual) / len(actual) if actual else None,
+        "mean_predicted_return": sum(predicted) / len(predicted) if predicted else None,
+    }
+
+
+def _symbol_sample_weights(samples) -> list[float]:
+    counts: dict[str, int] = {}
+    for sample in samples:
+        counts[sample.symbol] = counts.get(sample.symbol, 0) + 1
+    raw = [1.0 / counts[sample.symbol] for sample in samples]
+    scale = len(raw) / sum(raw)
+    return [value * scale for value in raw]
+
+
+def fit_research_ensemble(samples, factories: dict | None = None, seed: int = 42) -> tuple[dict, dict]:
+    """Fit model zoo on train, choose blend weights on validation, report untouched test."""
+    from .splits import chronological_split
+
+    split = chronological_split(samples)
+    train, validation, test = split.train, split.validation, split.test
+    train_x = [list(item.features) for item in train]
+    validation_x = [list(item.features) for item in validation]
+    test_x = [list(item.features) for item in test]
+    train_y = [item.direction for item in train]
+    validation_y = [item.direction for item in validation]
+    test_y = [item.direction for item in test]
+    train_returns = [item.target_return for item in train]
+    validation_returns = [item.target_return for item in validation]
+    test_returns = [item.target_return for item in test]
+    if len(set(train_y)) < 2:
+        raise ValueError("training period contains only one direction class")
+    candidates = factories if factories is not None else model_factories(seed)
+    models = {}
+    validation_classifier_scores = {}
+    validation_regressor_scores = {}
+    validation_rows = {}
+    for name, (classifier_factory, regressor_factory) in candidates.items():
+        classifier, regressor = classifier_factory(), regressor_factory()
+        weights = _symbol_sample_weights(train)
+        classifier.fit(train_x, train_y, sample_weight=weights)
+        regressor.fit(train_x, train_returns, sample_weight=weights)
+        val_probability = _positive_probability(classifier, validation_x)
+        val_return = [float(value) for value in regressor.predict(validation_x)]
+        classifier_metrics = _classification_metrics(validation_y, val_probability)
+        regressor_metrics = _regression_metrics(validation_returns, val_return)
+        validation_classifier_scores[name] = classifier_metrics["brier"]
+        validation_regressor_scores[name] = regressor_metrics["mae"]
+        validation_rows[name] = {"classification": classifier_metrics, "regression": regressor_metrics}
+        models[name] = {"classifier": classifier, "regressor": regressor}
+
+    classifier_weights = inverse_error_weights(validation_classifier_scores)
+    regressor_weights = inverse_error_weights(validation_regressor_scores)
+    per_model_test = {}
+    test_probabilities = {}
+    test_predictions = {}
+    for name, pair in models.items():
+        probability = _positive_probability(pair["classifier"], test_x)
+        predicted_return = [float(value) for value in pair["regressor"].predict(test_x)]
+        test_probabilities[name] = probability
+        test_predictions[name] = predicted_return
+        per_model_test[name] = {
+            "classification": _classification_metrics(test_y, probability),
+            "regression": _regression_metrics(test_returns, predicted_return),
+        }
+    ensemble_probability = [
+        sum(classifier_weights[name] * test_probabilities[name][index] for name in models)
+        for index in range(len(test))
+    ]
+    ensemble_return = [
+        sum(regressor_weights[name] * test_predictions[name][index] for name in models)
+        for index in range(len(test))
+    ]
+    baseline_probability = sum(train_y) / len(train_y)
+    report = {
+        "split": {
+            "train_samples": len(train), "validation_samples": len(validation), "test_samples": len(test),
+            "validation_start": split.validation_start, "test_start": split.test_start,
+            "train_last_label_end": max(item.label_end for item in train),
+            "validation_last_label_end": max(item.label_end for item in validation),
+            "test_last_label_end": max(item.label_end for item in test),
+            "symbols_train": sorted({item.symbol for item in train}),
+            "symbols_test": sorted({item.symbol for item in test}),
+        },
+        "validation": validation_rows,
+        "ensemble_weights": {"classifier": classifier_weights, "regressor": regressor_weights},
+        "test": {
+            "ensemble": {
+                "classification": _classification_metrics(test_y, ensemble_probability),
+                "regression": _regression_metrics(test_returns, ensemble_return),
+            },
+            "baselines": {
+                "training_base_rate": _classification_metrics(test_y, [baseline_probability] * len(test)),
+                "zero_return": _regression_metrics(test_returns, [0.0] * len(test)),
+            },
+            "individual_models": per_model_test,
+        },
+    }
+    bundle = {
+        "format": "research-model-ensemble-v1",
+        "feature_names": list(__import__("research_models.panel", fromlist=["FEATURE_NAMES"]).FEATURE_NAMES),
+        "horizon_sessions": max(item.origin_index for item in samples) * 0 + 5,
+        "classifier_weights": classifier_weights,
+        "regressor_weights": regressor_weights,
+        "models": models,
+        "validation_start": split.validation_start,
+        "test_start": split.test_start,
+        "seed": seed,
+    }
+    return bundle, report
