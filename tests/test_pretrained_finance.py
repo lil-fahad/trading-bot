@@ -2,7 +2,7 @@ from __future__ import annotations
 import json
 import pytest
 from pretrained_finance.data import prices_to_simple_returns, prices_to_excess_returns, compound_returns
-from pretrained_finance.evaluation import evaluate_walk_forward
+from pretrained_finance.evaluation import evaluate_walk_forward, direction_metrics
 from pretrained_finance.registry import MODEL_REGISTRY, get_model, list_models
 from pretrained_finance.chronos_adapter import FinanceModelError, resolve_revision, ChronosReturnPredictor
 
@@ -171,3 +171,43 @@ def test_fintext_risk_free_loader_accepts_valid_negative_yield(monkeypatch):
     result = fetch_risk_free(date(2024, 1, 1), date(2024, 6, 1))
     assert len(result) == 101
     assert any(value < 0 for value in result.values())
+
+
+def test_direction_metrics_compares_against_both_constant_direction_baselines():
+    result = direction_metrics([0.02, -0.01, 0.03, -0.02], [0.01, 0.01, -0.01, -0.01])
+    assert result["direction_accuracy"] == pytest.approx(0.5)
+    assert result["balanced_direction_accuracy"] == pytest.approx(0.5)
+    assert result["directional_coverage"] == pytest.approx(1.0)
+    assert result["baseline_always_positive_accuracy"] == pytest.approx(0.5)
+    assert result["baseline_always_negative_accuracy"] == pytest.approx(0.5)
+
+
+def test_direction_metrics_treats_zero_forecasts_as_abstentions_not_down_predictions():
+    result = direction_metrics([0.02, -0.01, 0.03, -0.02], [0.0, 0.0, 0.0, 0.0])
+    assert result["direction_accuracy"] is None
+    assert result["balanced_direction_accuracy"] is None
+    assert result["directional_coverage"] == 0.0
+    assert result["baseline_always_positive_accuracy"] == pytest.approx(0.5)
+    assert result["baseline_always_negative_accuracy"] == pytest.approx(0.5)
+
+
+def test_direction_metrics_exposes_imbalance_against_always_positive_baseline():
+    result = direction_metrics([0.02, 0.01, 0.03, -0.02], [0.01, 0.01, 0.01, 0.01])
+    assert result["direction_accuracy"] == pytest.approx(0.75)
+    assert result["balanced_direction_accuracy"] == pytest.approx(0.5)
+    assert result["baseline_always_positive_accuracy"] == pytest.approx(0.75)
+    assert result["baseline_always_negative_accuracy"] == pytest.approx(0.25)
+
+
+def test_direction_metrics_counts_neutral_forecasts_as_missed_directional_coverage():
+    result = direction_metrics([0.02, -0.01, -0.03, 0.02], [0.01, 0.0, -0.01, -0.01])
+    assert result["direction_accuracy"] == pytest.approx(2 / 3)
+    assert result["balanced_direction_accuracy"] == pytest.approx(0.75)
+    assert result["directional_coverage"] == pytest.approx(0.75)
+
+
+def test_direction_metrics_rejects_misaligned_or_empty_inputs():
+    with pytest.raises(ValueError, match="same non-zero length"):
+        direction_metrics([0.01], [])
+    with pytest.raises(ValueError, match="same non-zero length"):
+        direction_metrics([0.01, 0.02], [0.01])
