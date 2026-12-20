@@ -80,7 +80,7 @@ def direction_metrics(actual: Sequence[float], predicted: Sequence[float]) -> di
     negative_recall = true_negative / negative_count if negative_count else None
     balanced = (
         (positive_recall + negative_recall) / 2
-        if positive_recall is not None and negative_recall is not None else None
+        if directional and positive_recall is not None and negative_recall is not None else None
     )
     return {
         "direction_accuracy": (
