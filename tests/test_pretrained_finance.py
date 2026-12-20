@@ -202,7 +202,7 @@ def test_direction_metrics_exposes_imbalance_against_always_positive_baseline():
 def test_direction_metrics_counts_neutral_forecasts_as_missed_directional_coverage():
     result = direction_metrics([0.02, -0.01, -0.03, 0.02], [0.01, 0.0, -0.01, -0.01])
     assert result["direction_accuracy"] == pytest.approx(2 / 3)
-    assert result["balanced_direction_accuracy"] == pytest.approx(0.75)
+    assert result["balanced_direction_accuracy"] == pytest.approx(0.5)
     assert result["directional_coverage"] == pytest.approx(0.75)
 
 
