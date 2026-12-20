@@ -33,8 +33,11 @@ trained return target; do not represent it as total-return price forecast withou
 accounting for the risk-free or benchmark component used to define excess returns.
 
 The initial evaluator uses non-overlapping forecast origins by default and compares the model
-against a zero-return baseline. It reports forecast metrics only. It is not a portfolio
-backtest and does not establish tradable alpha.
+against a zero-return baseline for regression metrics. Directional scoring treats zero forecasts
+as abstentions rather than bearish calls, reports selective accuracy and directional coverage,
+adds balanced directional accuracy, and includes explicit always-positive and always-negative
+baselines. A zero-return forecast is not a valid directional classifier. It reports forecast
+metrics only; it is not a portfolio backtest and does not establish tradable alpha.
 
 ## Immutable model revisions
 

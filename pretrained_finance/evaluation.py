@@ -52,3 +52,44 @@ def evaluate_walk_forward(returns: Sequence[float], *, horizon: int, min_context
         "rows": rows, "overlap_policy": "non-overlapping" if stride >= horizon else "overlapping",
         "disclaimer": "Forecast metrics only; not a portfolio backtest or evidence of tradable alpha.",
     }
+
+
+def direction_metrics(actual: Sequence[float], predicted: Sequence[float]) -> dict:
+    """Score directional forecasts without treating a zero forecast as bearish.
+
+    Zero predictions are abstentions: they reduce coverage and are excluded from
+    selective direction accuracy. For balanced accuracy they count as missed
+    predictions for the corresponding actual class.
+    """
+    actual_values = [float(value) for value in actual]
+    predicted_values = [float(value) for value in predicted]
+    if not actual_values or len(actual_values) != len(predicted_values):
+        raise ValueError("actual and predicted must have the same non-zero length.")
+    if any(not math.isfinite(value) for value in actual_values + predicted_values):
+        raise ValueError("actual and predicted values must be finite.")
+
+    actual_signs = [1 if value > 0 else -1 if value < 0 else 0 for value in actual_values]
+    predicted_signs = [1 if value > 0 else -1 if value < 0 else 0 for value in predicted_values]
+    directional = [(a, p) for a, p in zip(actual_signs, predicted_signs) if a != 0 and p != 0]
+    actual_directional = [a for a in actual_signs if a != 0]
+    positive_count = sum(sign > 0 for sign in actual_signs)
+    negative_count = sum(sign < 0 for sign in actual_signs)
+    true_positive = sum(a == 1 and p == 1 for a, p in zip(actual_signs, predicted_signs))
+    true_negative = sum(a == -1 and p == -1 for a, p in zip(actual_signs, predicted_signs))
+    positive_recall = true_positive / positive_count if positive_count else None
+    negative_recall = true_negative / negative_count if negative_count else None
+    balanced = (
+        (positive_recall + negative_recall) / 2
+        if positive_recall is not None and negative_recall is not None else None
+    )
+    return {
+        "direction_accuracy": (
+            sum(a == p for a, p in directional) / len(directional) if directional else None
+        ),
+        "balanced_direction_accuracy": balanced,
+        "directional_coverage": len(directional) / len(actual_values),
+        "baseline_always_positive_accuracy": positive_count / len(actual_values),
+        "baseline_always_negative_accuracy": negative_count / len(actual_values),
+        "directional_forecasts": len(directional),
+        "actual_directional_observations": len(actual_directional),
+    }

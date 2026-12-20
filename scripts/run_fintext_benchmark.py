@@ -18,6 +18,7 @@ from pretrained_forecast.us_data import fetch_us_daily
 from research_models.ensemble import model_factories
 from research_models.panel import feature_vector
 from pretrained_finance.chronos_adapter import ChronosReturnPredictor
+from pretrained_finance.evaluation import direction_metrics
 from pretrained_finance.risk_free import fetch_risk_free
 
 SYMBOLS = (
@@ -61,7 +62,7 @@ def _metrics(actual: list[float], predicted: list[float]) -> dict:
         "n": len(actual),
         "mae": sum(abs(x) for x in errors) / len(errors),
         "rmse": math.sqrt(sum(x * x for x in errors) / len(errors)),
-        "direction_accuracy": sum((p > 0) == (y > 0) for y, p in zip(actual, predicted)) / len(actual),
+        **direction_metrics(actual, predicted),
         "mean_actual_excess_return": sum(actual) / len(actual),
         "mean_predicted_excess_return": sum(predicted) / len(predicted),
     }
@@ -238,11 +239,18 @@ def run(symbols: list[str], *, start: date, end: date, cache_dir: Path, output: 
         f"- Training samples: {len(train_x):,}",
         f"- Holdout forecasts: {len(forecast_rows):,}",
         "",
-        "| Model | N | MAE | RMSE | Direction accuracy |",
-        "|---|---:|---:|---:|---:|",
+        "| Model | N | MAE | RMSE | Direction accuracy* | Balanced accuracy | Direction coverage | Always up | Always down |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for name, metric in report["metrics"].items():
-        lines.append(f"| {name} | {metric['n']} | {metric['mae']:.6f} | {metric['rmse']:.6f} | {metric['direction_accuracy']:.4f} |")
+        direction = "n/a" if metric["direction_accuracy"] is None else f"{metric['direction_accuracy']:.4f}"
+        balanced = "n/a" if metric["balanced_direction_accuracy"] is None else f"{metric['balanced_direction_accuracy']:.4f}"
+        lines.append(
+            f"| {name} | {metric['n']} | {metric['mae']:.6f} | {metric['rmse']:.6f} "
+            f"| {direction} | {balanced} | {metric['directional_coverage']:.4f} "
+            f"| {metric['baseline_always_positive_accuracy']:.4f} "
+            f"| {metric['baseline_always_negative_accuracy']:.4f} |"
+        )
     lines.extend(["", "## Per-symbol diagnostics", "", "| Symbol | FinText MAE | XGBoost MAE | LightGBM MAE | Zero MAE |", "|---|---:|---:|---:|---:|"])
     for symbol, metrics in per_symbol.items():
         lines.append(f"| {symbol} | {metrics['fintext_chronos_small']['mae']:.6f} | {metrics['xgboost']['mae']:.6f} | {metrics['lightgbm']['mae']:.6f} | {metrics['zero_excess']['mae']:.6f} |")
