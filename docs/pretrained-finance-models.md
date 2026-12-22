@@ -75,7 +75,7 @@ Example after the immutable revision has been resolved online once:
 2. Keep 2024–2026 as a chronological holdout for the 2023 FinText checkpoints.
 3. Compare against zero-return, existing XGBoost/LightGBM, and existing pretrained models.
 4. Report MAE, RMSE, directional accuracy, calibration where available, and per-symbol dispersion.
-5. Add date-clustered uncertainty intervals; overlapping daily labels are not independent.
+5. Report paired 95% MAE-improvement confidence intervals using a bootstrap over forecast-origin date clusters, keeping all same-date cross-symbol observations together.
 6. Run a portfolio-level backtest with next-session entry, realistic costs, concurrency and
    position limits before considering signal integration.
 7. Do not merge, deploy, connect a broker, or send orders as part of this research package.
