@@ -2,6 +2,7 @@ from pretrained_finance.benchmark import (
     daily_total_returns,
     daily_excess_returns,
     compound_horizon_return,
+    date_cluster_bootstrap,
 )
 
 
@@ -39,3 +40,21 @@ def test_daily_total_returns_rejects_invalid_prices_and_dividends():
         daily_total_returns([100.0, 0.0], [0.0, 0.0])
     with pytest.raises(ValueError):
         daily_total_returns([100.0, 101.0], [0.0, -1.0])
+
+
+def test_date_cluster_bootstrap_is_paired_and_deterministic():
+    rows = [
+        {"origin_date": "2024-01-02", "actual_excess_return": 0.02, "candidate": 0.01, "zero_excess": 0.0},
+        {"origin_date": "2024-01-02", "actual_excess_return": -0.01, "candidate": -0.005, "zero_excess": 0.0},
+        {"origin_date": "2024-01-03", "actual_excess_return": 0.03, "candidate": 0.02, "zero_excess": 0.0},
+        {"origin_date": "2024-01-03", "actual_excess_return": -0.02, "candidate": -0.01, "zero_excess": 0.0},
+    ]
+
+    first = date_cluster_bootstrap(rows, ["candidate", "zero_excess"], n_bootstrap=200, seed=7)
+    second = date_cluster_bootstrap(rows, ["candidate", "zero_excess"], n_bootstrap=200, seed=7)
+
+    assert first == second
+    assert first["clusters"] == 2
+    assert first["comparisons"]["candidate"]["mae_improvement_vs_baseline"]["estimate"] > 0
+    interval = first["comparisons"]["candidate"]["mae_improvement_vs_baseline"]["ci_95"]
+    assert interval[0] <= interval[1]
