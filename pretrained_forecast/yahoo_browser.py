@@ -6,7 +6,7 @@ deterministically; no vision model is allowed to invent numeric values.
 """
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 import math
@@ -29,6 +29,29 @@ def _as_date(value: date | str | None) -> date | None:
         return date.fromisoformat(str(value)[:10])
     except ValueError:
         raise ForecastError("Yahoo browser date filters must use YYYY-MM-DD.") from None
+
+
+def _events_by_utc_date(events: dict, ticker: str, event_name: str) -> dict:
+    """Index Yahoo chart events by UTC calendar date, not exact quote epoch.
+
+    Yahoo daily quote timestamps are usually the NYSE session open, whereas
+    corporate-action event keys can be midnight UTC on the same calendar day.
+    Exact epoch matching therefore drops valid dividends and splits.
+    """
+    if not isinstance(events, dict):
+        raise ForecastError(f"Yahoo Finance returned invalid {event_name} events for {ticker}.")
+    indexed = {}
+    for raw_timestamp, event in events.items():
+        try:
+            event_day = datetime.fromtimestamp(float(raw_timestamp), tz=timezone.utc).date()
+        except (TypeError, ValueError, OverflowError, OSError):
+            raise ForecastError(f"Yahoo Finance returned an invalid {event_name} event date for {ticker}.") from None
+        if event_day in indexed:
+            raise ForecastError(f"Yahoo Finance returned duplicate {event_name} events for {ticker}.")
+        if not isinstance(event, dict):
+            raise ForecastError(f"Yahoo Finance returned malformed {event_name} event data for {ticker}.")
+        indexed[event_day] = event
+    return indexed
 
 
 def parse_yahoo_chart_payload(
@@ -61,8 +84,8 @@ def parse_yahoo_chart_payload(
     quote = quotes[0]
     closes, volumes = quote.get("close") or [], quote.get("volume") or []
     events = result.get("events") or {}
-    dividends = events.get("dividends") or {}
-    splits = events.get("splits") or {}
+    dividends = _events_by_utc_date(events.get("dividends") or {}, ticker, "dividend")
+    splits = _events_by_utc_date(events.get("splits") or {}, ticker, "split")
 
     lines = ["Date,Close,Volume,Dividends,Stock Splits"]
     for index, timestamp in enumerate(timestamps):
@@ -94,9 +117,9 @@ def parse_yahoo_chart_payload(
                 if not math.isfinite(volume_value) or volume_value < 0 or not volume_value.is_integer():
                     raise ValueError("invalid volume")
                 volume_text = str(int(volume_value))
-            event_key = str(int(float(timestamp)))
-            dividend_event = dividends.get(event_key) or {}
-            split_event = splits.get(event_key) or {}
+            event_day = datetime.fromtimestamp(float(timestamp), tz=timezone.utc).date()
+            dividend_event = dividends.get(event_day) or {}
+            split_event = splits.get(event_day) or {}
             dividend = float(dividend_event.get("amount", 0) or 0)
             numerator = float(split_event.get("numerator", 0) or 0)
             denominator = float(split_event.get("denominator", 0) or 0)
