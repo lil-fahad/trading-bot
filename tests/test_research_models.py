@@ -199,3 +199,10 @@ def test_training_report_exposes_ranking_and_selective_signal_metrics():
     assert "roc_auc" in classification
     assert "selective_signals" in report["test"]
     assert "0.60" in report["test"]["selective_signals"]
+
+
+def test_classifier_blend_score_uses_brier_for_probability_averaging():
+    from research_models.ensemble import classifier_blend_score
+
+    # A high AUC must not outweigh a worse probability calibration score.
+    assert classifier_blend_score({"roc_auc": 0.99, "brier": 0.24}) == pytest.approx(0.24)
