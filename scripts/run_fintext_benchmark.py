@@ -18,6 +18,7 @@ from pretrained_forecast.us_data import fetch_us_daily
 from research_models.ensemble import model_factories
 from research_models.panel import feature_vector
 from pretrained_finance.chronos_adapter import ChronosReturnPredictor
+from pretrained_finance.benchmark import date_cluster_bootstrap
 from pretrained_finance.evaluation import direction_metrics
 from pretrained_finance.risk_free import fetch_risk_free
 
@@ -217,6 +218,9 @@ def run(symbols: list[str], *, start: date, end: date, cache_dir: Path, output: 
         "holdout_forecasts": len(forecast_rows),
         "risk_free_proxy": "Yahoo Finance ^IRX annualized 13-week T-bill yield converted to an effective daily rate; prior-observation forward-fill",
         "metrics": {name: _metrics(actual_all, values) for name, values in predictions.items()},
+        "date_cluster_bootstrap": date_cluster_bootstrap(
+            forecast_rows, list(predictions), baseline_name="zero_excess", n_bootstrap=1000, seed=42
+        ),
         "per_symbol": per_symbol,
         "data_failures": failures,
         "limitations": [
@@ -251,6 +255,18 @@ def run(symbols: list[str], *, start: date, end: date, cache_dir: Path, output: 
             f"| {metric['baseline_always_positive_accuracy']:.4f} "
             f"| {metric['baseline_always_negative_accuracy']:.4f} |"
         )
+    lines.extend([
+        "",
+        "## Date-clustered uncertainty (paired MAE improvement vs zero-excess)",
+        "",
+        "Positive values favor the candidate. Confidence intervals resample origin dates as clusters, preserving same-date cross-symbol dependence.",
+        "",
+        "| Model | MAE improvement | 95% cluster-bootstrap CI |",
+        "|---|---:|---:|",
+    ])
+    for name, comparison in report["date_cluster_bootstrap"]["comparisons"].items():
+        metric = comparison["mae_improvement_vs_baseline"]
+        lines.append(f"| {name} | {metric['estimate']:.6f} | [{metric['ci_95'][0]:.6f}, {metric['ci_95'][1]:.6f}] |")
     lines.extend(["", "## Per-symbol diagnostics", "", "| Symbol | FinText MAE | XGBoost MAE | LightGBM MAE | Zero MAE |", "|---|---:|---:|---:|---:|"])
     for symbol, metrics in per_symbol.items():
         lines.append(f"| {symbol} | {metrics['fintext_chronos_small']['mae']:.6f} | {metrics['xgboost']['mae']:.6f} | {metrics['lightgbm']['mae']:.6f} | {metrics['zero_excess']['mae']:.6f} |")
