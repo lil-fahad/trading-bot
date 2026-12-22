@@ -15,6 +15,22 @@ def inverse_error_weights(scores: dict[str, float], epsilon: float = 1e-8) -> di
     return {name: value / total for name, value in inverse.items()}
 
 
+def classifier_blend_score(metrics: dict) -> float:
+    """Return the Brier score used to weight probability-averaging classifiers.
+
+    ROC AUC measures ranking, not probability calibration. Since the ensemble
+    averages predicted probabilities, blend weights must use one proper
+    probability score consistently rather than mixing AUC error and Brier.
+    """
+    score = metrics.get("brier")
+    if score is None:
+        raise ValueError("classifier blend scoring requires a Brier score")
+    score = float(score)
+    if not math.isfinite(score) or score < 0.0:
+        raise ValueError("classifier Brier score must be finite and non-negative")
+    return score
+
+
 def model_factories(seed: int = 42) -> dict:
     """Return five diverse CPU model families; all dependencies are research-only."""
     try:
@@ -174,7 +190,7 @@ def fit_research_ensemble(samples, factories: dict | None = None, seed: int = 42
         val_return = [float(value) for value in regressor.predict(validation_x)]
         classifier_metrics = _classification_metrics(validation_y, val_probability)
         regressor_metrics = _regression_metrics(validation_returns, val_return)
-        validation_classifier_scores[name] = max(1e-6, 1.0 - classifier_metrics["roc_auc"]) if classifier_metrics["roc_auc"] is not None else classifier_metrics["brier"]
+        validation_classifier_scores[name] = classifier_blend_score(classifier_metrics)
         validation_regressor_scores[name] = regressor_metrics["mae"]
         validation_rows[name] = {"classification": classifier_metrics, "regression": regressor_metrics}
         models[name] = {"classifier": classifier, "regressor": regressor}
