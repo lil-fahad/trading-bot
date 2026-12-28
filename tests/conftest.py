@@ -30,6 +30,7 @@ def pytest_configure(config):
             dest / "pretrained_forecast",
             dirs_exist_ok=True,
         )
+        shutil.copy(ROOT / "bridge_overlay" / "options_paper.py", dest / "telegram_bridge" / "options_paper.py")
         source = str(dest)
     if source not in sys.path:
         sys.path.insert(0, source)

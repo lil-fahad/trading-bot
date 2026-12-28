@@ -16,6 +16,10 @@ sessions after entry; for ``signal_close``, entry is the ``as_of`` close and
 exit is ``horizon`` sessions later. Direction accuracy is before costs; trade
 P/L uses adverse fill prices, fees, slippage, and applicable dividends.
 
+An optional ``RiskPolicy`` adds stops, volatility sizing, and circuit breakers.
+A stop seen at one close fills at the symbol's next close under either fill
+rule, so the engine never trades on a price it has not yet observed.
+
 Dates are NYSE session dates in America/New_York. No function in this module
 reads the network or submits an order.
 """
@@ -30,6 +34,16 @@ from decimal import Decimal, ROUND_DOWN, ROUND_HALF_UP, ROUND_UP
 from .errors import SimPortfolioError
 from .market import CURRENCY, EXCHANGE, TIMEZONE, TRADING_DAYS
 from .prices import PriceBar
+from .risk import (
+    EXIT_DRAWDOWN,
+    EXIT_HORIZON,
+    REJECT_MAX_POSITIONS,
+    REJECT_NO_VOLATILITY,
+    CircuitBreaker,
+    RiskPolicy,
+    stop_reason,
+    volatility_scale,
+)
 from .signals import ForecastSignal
 
 FILL_NEXT_CLOSE = "next_close"
@@ -71,6 +85,7 @@ class SimConfig:
     timezone: str = TIMEZONE
     currency: str = CURRENCY
     allow_short: bool = False
+    risk: RiskPolicy | None = None
 
     def __post_init__(self) -> None:
         starting = _positive_money(self.starting_cash, "starting_cash")
@@ -91,6 +106,8 @@ class SimConfig:
             raise SimPortfolioError("fixed_notional sizing needs fixed_notional.")
         if not isinstance(self.allow_short, bool):
             raise SimPortfolioError("allow_short must be a boolean.")
+        if self.risk is not None and not isinstance(self.risk, RiskPolicy):
+            raise SimPortfolioError("risk must be a RiskPolicy.")
         if isinstance(self.trading_days, bool) or not isinstance(self.trading_days, int) or not 1 <= self.trading_days <= 366:
             raise SimPortfolioError("trading_days must be an integer from 1 to 366.")
         exchange = str(self.exchange).strip().upper()
@@ -162,6 +179,7 @@ class LotResult:
     exit_fee: Decimal | None
     pnl: Decimal | None
     status: str
+    exit_reason: str | None = None
 
 
 @dataclass(frozen=True)
@@ -211,6 +229,8 @@ class _OpenLot:
     entry_fee: Decimal
     exit_index: int | None
     dividend_cash: Decimal = Decimal("0")
+    best_close: Decimal = Decimal("0")
+    pending_exit: str | None = None
 
 
 def slipped_price(close: Decimal, side: str, *, entry: bool, slippage_bps: Decimal) -> Decimal:
@@ -339,14 +359,17 @@ def simulate(config: SimConfig, bars: list[PriceBar], signals: list[ForecastSign
     closed: list[LotResult] = []
     marks: list[MarkRow] = []
     fee_rate = config.fee_bps / BPS
+    policy = config.risk
+    breaker = None if policy is None else CircuitBreaker(policy, config.starting_cash)
 
     for day in dates:
         # Apply ex-date dividends to positions held before today's close. The
         # split-adjusted close remains the execution and marking price.
         for symbol in symbols:
-            action_bar = next((bar for bar in grouped[symbol] if bar.date == day), None)
-            if action_bar is None:
+            bar_index = index_of[symbol].get(day)
+            if bar_index is None:
                 continue
+            action_bar = grouped[symbol][bar_index]
             # The simulator contract uses split-adjusted closes. Yahoo Finance
             # already restates historical Close and per-share dividends for splits;
             # applying this metadata ratio to quantity again would double-count it.
@@ -371,11 +394,13 @@ def simulate(config: SimConfig, bars: list[PriceBar], signals: list[ForecastSign
 
         still_open: list[_OpenLot] = []
         for lot in open_lots:
-            exit_day = None if lot.exit_index is None else grouped[lot.symbol][lot.exit_index].date
-            if exit_day != day:
+            today = index_of[lot.symbol].get(day)
+            due = today is not None and today == lot.exit_index
+            if today is None or not (due or lot.pending_exit):
                 still_open.append(lot)
                 continue
-            exit_close = grouped[lot.symbol][lot.exit_index].close  # type: ignore[index]
+            exit_reason = EXIT_HORIZON if due else lot.pending_exit
+            exit_close = grouped[lot.symbol][today].close
             exit_fill = slipped_price(exit_close, lot.side, entry=False, slippage_bps=config.slippage_bps)
             proceeds = money(lot.qty * exit_fill)
             exit_fee = money(proceeds * fee_rate)
@@ -401,6 +426,7 @@ def simulate(config: SimConfig, bars: list[PriceBar], signals: list[ForecastSign
                     exit_fee=exit_fee,
                     pnl=pnl,
                     status="closed",
+                    exit_reason=exit_reason,
                 )
             )
             previous = scores[lot.signal_id]
@@ -408,10 +434,28 @@ def simulate(config: SimConfig, bars: list[PriceBar], signals: list[ForecastSign
         open_lots = still_open
 
         for plan in entries_on.get(day, []):
-            opened = _try_open(config, plan, grouped, cash, open_lots, day, fee_rate, ffill)
+            scale: Decimal | None = Decimal("1")
+            blocked = None
+            if policy is not None and breaker is not None:
+                blocked = breaker.block_reason
+                if blocked is None and policy.max_open_positions is not None and len(open_lots) >= policy.max_open_positions:
+                    blocked = REJECT_MAX_POSITIONS
+                if blocked is None and policy.target_volatility is not None:
+                    # Closes strictly before the fill session: the fill close is not known when sizing.
+                    end = plan.entry_index
+                    start = max(0, end - policy.volatility_lookback - 1)
+                    closes = [bar.close for bar in grouped[plan.signal.symbol][start:end]]
+                    scale = volatility_scale(policy, closes, config.trading_days)
+                    if scale is None:
+                        blocked = REJECT_NO_VOLATILITY
+            opened = None
+            if blocked is None:
+                opened = _try_open(config, plan, grouped, cash, open_lots, day, fee_rate, ffill, scale)
             if opened is None:
                 previous = scores[plan.signal.signal_id]
-                if plan.signal.direction == "short" and not config.allow_short:
+                if blocked:
+                    reason = blocked
+                elif plan.signal.direction == "short" and not config.allow_short:
                     reason = "short positions are disabled by portfolio configuration"
                 else:
                     reason = "not enough cash or gross capacity for the minimum position"
@@ -431,6 +475,16 @@ def simulate(config: SimConfig, bars: list[PriceBar], signals: list[ForecastSign
         equity, gross = _mark(cash, open_lots, ffill, day)
         bench = _benchmark_equity(benchmark_shares, benchmark_cash, ffill, day)
         marks.append(MarkRow(day, equity, cash, gross, bench))
+        if policy is not None and breaker is not None:
+            liquidate = breaker.observe(day, equity)
+            for lot in open_lots:
+                bar_index = index_of[lot.symbol].get(day)
+                if lot.pending_exit is None and bar_index is not None:
+                    close = grouped[lot.symbol][bar_index].close
+                    lot.best_close = max(lot.best_close, close) if lot.side == "long" else min(lot.best_close, close)
+                    lot.pending_exit = stop_reason(policy, lot.side, lot.entry_fill, lot.best_close, close)
+                if liquidate and lot.pending_exit is None:
+                    lot.pending_exit = EXIT_DRAWDOWN
 
     open_results = [
         LotResult(
@@ -456,7 +510,7 @@ def simulate(config: SimConfig, bars: list[PriceBar], signals: list[ForecastSign
     return SimResult(cash, lots, tuple(marks), ordered_scores)
 
 
-def _try_open(config, plan, grouped, cash, open_lots, day, fee_rate, ffill):
+def _try_open(config, plan, grouped, cash, open_lots, day, fee_rate, ffill, scale=Decimal("1")):
     signal = plan.signal
     if signal.direction == "short" and not config.allow_short:
         return None
@@ -471,7 +525,7 @@ def _try_open(config, plan, grouped, cash, open_lots, day, fee_rate, ffill):
     else:
         target = equity * config.fraction
     assert target is not None
-    target = min(target, room)
+    target = min(target * scale, room)
     shares = shares_down(target / close)
     if shares <= 0:
         return None
@@ -511,6 +565,7 @@ def _try_open(config, plan, grouped, cash, open_lots, day, fee_rate, ffill):
         entry_fill=fill,
         entry_fee=fee,
         exit_index=plan.exit_index,
+        best_close=close,
     )
     return lot, new_cash
 

@@ -12,6 +12,7 @@ from .engine import FILL_NEXT_CLOSE, FILL_SIGNAL_CLOSE, SimConfig
 from .errors import SimPortfolioError
 from .ledger import SimulatedPortfolio
 from .prices import PriceBar, load_prices_csv, load_signals_csv
+from .risk import RiskPolicy
 from .signals import ForecastSignal, Forecaster, signal_from_mapping, signals_from_forecaster
 from .pretrained import PretrainedForecastForecaster
 from .telegram_cmd import read_only_summary_command
@@ -30,6 +31,7 @@ __all__ = [
     "Forecaster",
     "PriceBar",
     "PretrainedForecastForecaster",
+    "RiskPolicy",
     "SimConfig",
     "SimPortfolioError",
     "SimulatedPortfolio",

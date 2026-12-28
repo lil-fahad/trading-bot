@@ -27,6 +27,8 @@ PY
 # Keep the maintained, reviewable forecasting package authoritative over the
 # legacy embedded source snapshot.
 COPY pretrained_forecast /app/pretrained_forecast
+COPY options_desk /app/options_desk
+COPY bridge_overlay/options_paper.py /app/telegram_bridge/options_paper.py
 COPY requirements-sim.txt /app/requirements-sim.txt
 
 RUN pip install --no-cache-dir -r requirements.lock -r requirements-sim.txt \
