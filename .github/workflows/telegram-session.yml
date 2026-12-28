@@ -46,7 +46,7 @@ jobs:
           with tarfile.open(archive, "r:gz") as handle:
               handle.extractall(dest, filter="data")
           PY
-          cp bridge_overlay/options_paper.py /tmp/telegram-session-src/telegram_bridge/options_paper.py
+          cp bridge_overlay/* /tmp/telegram-session-src/telegram_bridge/
           cp -r options_desk /tmp/telegram-session-src/options_desk
           python -m pip install --disable-pip-version-check -r /tmp/telegram-session-src/requirements.lock
           sudo mkdir -p /data

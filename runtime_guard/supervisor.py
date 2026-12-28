@@ -6,7 +6,6 @@ owner-only operational notifications.
 """
 from __future__ import annotations
 
-import fcntl
 import math
 import os
 import re
@@ -22,6 +21,12 @@ from pathlib import Path
 from typing import Callable, Mapping, Sequence
 
 from .health import HealthTransitions, check_health
+
+try:
+    import fcntl
+except ImportError:  # Windows
+    fcntl = None
+    import msvcrt
 
 _TOKEN = re.compile(r"[0-9]{5,16}:[A-Za-z0-9_-]{30,80}")
 MAX_RESTARTS = 3
@@ -65,14 +70,23 @@ def validate_environment(env: Mapping[str, str], data_dir: Path) -> None:
         raise ValueError("Persistent data directory is not writable") from None
 
 
+def _lock(handle) -> None:
+    """Take an exclusive lock without waiting. The system drops it if the process dies."""
+    if fcntl is not None:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    else:
+        handle.seek(0)
+        msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+
+
 def acquire_instance_lock(data_dir: Path):
     """Hold an advisory lock so two containers sharing /data cannot poll Telegram."""
     lock_path = Path(data_dir) / ".telegram-worker.lock"
     handle = lock_path.open("a+", encoding="utf-8")
     try:
         os.chmod(lock_path, 0o600)
-        fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
+        _lock(handle)
+    except (BlockingIOError, PermissionError):
         handle.close()
         raise RuntimeError("Another Telegram worker already owns this data directory.") from None
     except Exception:
@@ -132,7 +146,8 @@ def supervise(
         process = current_process
         if process is not None:
             try:
-                if process.poll() is None:
+                # Windows can only terminate a child; Ctrl+C reaches the whole console by itself.
+                if process.poll() is None and (os.name != "nt" or signum != signal.SIGINT):
                     process.send_signal(signum)
             except Exception:
                 pass
