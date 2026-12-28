@@ -1,0 +1,231 @@
+{
+  "input_sha256": "87121645aa3c1b56373b2bb179481a1167d55adcbd53115c8215482c70f56328",
+  "disclaimer": "Historical simulation only. No broker connection or orders. Not financial advice.",
+  "start": "2020-10-16",
+  "end": "2022-12-28",
+  "sessions": 554,
+  "symbols": [
+    "AAPL",
+    "BAC",
+    "BBY",
+    "CVX",
+    "GE",
+    "HD",
+    "JNJ",
+    "JPM",
+    "KO",
+    "LLY",
+    "MRK",
+    "MSFT",
+    "PEP",
+    "PFE",
+    "PG",
+    "RRC",
+    "UNH",
+    "WMT",
+    "XOM"
+  ],
+  "buy_and_hold": {
+    "total_return": 0.6303,
+    "annual_return": 0.2495,
+    "annual_volatility": 0.1755,
+    "sharpe": 1.357,
+    "max_drawdown": 0.1393
+  },
+  "models": {
+    "naive": {
+      "is_baseline": true,
+      "result": {
+        "total_return": 0.0,
+        "annual_return": 0.0,
+        "annual_volatility": 0.0,
+        "sharpe": null,
+        "max_drawdown": 0.0,
+        "trades": 0,
+        "average_exposure": 0.0,
+        "long_hit_rate": null
+      },
+      "return_by_cost": {
+        "no costs": 0.0,
+        "6 bps per side": 0.0,
+        "12 bps per side": 0.0
+      },
+      "return_by_start_day": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "return_by_threshold": {
+        "gain_0.2%": 0.0,
+        "any_gain": 0.0,
+        "gain_0.7%": 0.0
+      },
+      "excess_vs_buy_and_hold_equal_volatility": null,
+      "excess_vs_always_long_equal_volatility": null,
+      "qualifies_for_paper_trading": false
+    },
+    "arima": {
+      "is_baseline": false,
+      "result": {
+        "total_return": 0.0198,
+        "annual_return": 0.009,
+        "annual_volatility": 0.0241,
+        "sharpe": 0.3835,
+        "max_drawdown": 0.0315,
+        "trades": 110,
+        "average_exposure": 0.0523,
+        "long_hit_rate": 0.5636
+      },
+      "return_by_cost": {
+        "no costs": 0.027,
+        "6 bps per side": 0.0198,
+        "12 bps per side": 0.0128
+      },
+      "return_by_start_day": [
+        0.0198,
+        0.0272,
+        0.1087,
+        0.0906,
+        0.0383
+      ],
+      "return_by_threshold": {
+        "gain_0.2%": 0.0198,
+        "any_gain": 0.1452,
+        "gain_0.7%": -0.0005
+      },
+      "excess_vs_buy_and_hold_equal_volatility": {
+        "mean": -0.1709,
+        "low": -0.4082,
+        "high": 0.0624
+      },
+      "excess_vs_always_long_equal_volatility": {
+        "mean": -0.1187,
+        "low": -0.3298,
+        "high": 0.0854
+      },
+      "qualifies_for_paper_trading": false
+    },
+    "rf": {
+      "is_baseline": false,
+      "result": {
+        "total_return": 0.1845,
+        "annual_return": 0.0802,
+        "annual_volatility": 0.0976,
+        "sharpe": 0.8395,
+        "max_drawdown": 0.136,
+        "trades": 1268,
+        "average_exposure": 0.6025,
+        "long_hit_rate": 0.5402
+      },
+      "return_by_cost": {
+        "no costs": 0.2833,
+        "6 bps per side": 0.1845,
+        "12 bps per side": 0.0933
+      },
+      "return_by_start_day": [
+        0.1845,
+        0.1326,
+        0.2025,
+        0.1435,
+        0.1473
+      ],
+      "return_by_threshold": {
+        "gain_0.2%": 0.1845,
+        "any_gain": 0.282,
+        "gain_0.7%": 0.1011
+      },
+      "excess_vs_buy_and_hold_equal_volatility": {
+        "mean": -0.0909,
+        "low": -0.231,
+        "high": 0.0489
+      },
+      "excess_vs_always_long_equal_volatility": {
+        "mean": -0.0447,
+        "low": -0.1374,
+        "high": 0.0511
+      },
+      "qualifies_for_paper_trading": false
+    },
+    "xgb": {
+      "is_baseline": false,
+      "result": {
+        "total_return": 0.1993,
+        "annual_return": 0.0864,
+        "annual_volatility": 0.0964,
+        "sharpe": 0.9079,
+        "max_drawdown": 0.1097,
+        "trades": 1218,
+        "average_exposure": 0.5788,
+        "long_hit_rate": 0.5419
+      },
+      "return_by_cost": {
+        "no costs": 0.2952,
+        "6 bps per side": 0.1993,
+        "12 bps per side": 0.1105
+      },
+      "return_by_start_day": [
+        0.1993,
+        0.2105,
+        0.204,
+        0.1593,
+        0.224
+      ],
+      "return_by_threshold": {
+        "gain_0.2%": 0.1993,
+        "any_gain": 0.271,
+        "gain_0.7%": 0.1168
+      },
+      "excess_vs_buy_and_hold_equal_volatility": {
+        "mean": -0.0788,
+        "low": -0.209,
+        "high": 0.0488
+      },
+      "excess_vs_always_long_equal_volatility": {
+        "mean": -0.0336,
+        "low": -0.1209,
+        "high": 0.0542
+      },
+      "qualifies_for_paper_trading": false
+    },
+    "always_long": {
+      "is_baseline": true,
+      "result": {
+        "total_return": 0.4448,
+        "annual_return": 0.1826,
+        "annual_volatility": 0.1622,
+        "sharpe": 1.1152,
+        "max_drawdown": 0.1594,
+        "trades": 2090,
+        "average_exposure": 0.9925,
+        "long_hit_rate": 0.5431
+      },
+      "return_by_cost": {
+        "no costs": 0.6485,
+        "6 bps per side": 0.4448,
+        "12 bps per side": 0.2662
+      },
+      "return_by_start_day": [
+        0.4448,
+        0.4434,
+        0.4333,
+        0.4069,
+        0.4052
+      ],
+      "return_by_threshold": {
+        "gain_0.2%": 0.4448,
+        "any_gain": 0.4448,
+        "gain_0.7%": 0.4448
+      },
+      "excess_vs_buy_and_hold_equal_volatility": {
+        "mean": -0.0425,
+        "low": -0.0981,
+        "high": 0.0125
+      },
+      "excess_vs_always_long_equal_volatility": null,
+      "qualifies_for_paper_trading": false
+    }
+  },
+  "qualified": []
+}
