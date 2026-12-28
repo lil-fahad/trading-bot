@@ -104,10 +104,10 @@ def evaluate(
                 raise SimPortfolioError(f"{name} produced no usable equity curve.")
             equity = [mark.equity for mark in result.marks]
             benchmark = [mark.benchmark_equity for mark in result.marks]
-            returns[name] = _returns(equity)
+            returns[name] = simple_returns(equity)
             trials.append({
                 "strategy": name,
-                **_performance(returns[name]),
+                **performance(returns[name]),
                 "closed_trades": sum(lot.status == "closed" for lot in result.lots),
                 "average_exposure": round(
                     sum(float(mark.gross / mark.equity) for mark in result.marks) / len(result.marks), 4
@@ -116,21 +116,49 @@ def evaluate(
             if progress:
                 progress(name)
 
-    bench = _returns(benchmark)
-    selected = walk_forward_select(returns, train=train_sessions, test=test_sessions, gap=gap)
+    report = judge(
+        returns, simple_returns(benchmark), days,
+        train=train_sessions, test=test_sessions, gap=gap, extra_trials=extra_trials,
+    )
+    report.update(
+        symbols=symbols,
+        trials=trials,
+        costs_note=f"{format(config.fee_bps + config.slippage_bps, 'f')} bps cost per side",
+        risk_policy=None if risk is None else risk.to_dict(),
+    )
+    return report
+
+
+def judge(
+    returns: dict[str, list[float]],
+    bench: Sequence[float],
+    days: Sequence[date],
+    *,
+    train: int = 5 * SESSIONS,
+    test: int = SESSIONS,
+    gap: int = 0,
+    extra_trials: int = 0,
+) -> dict:
+    """Select walk-forward among daily return series and test the result against luck.
+
+    ``returns`` must hold every configuration tried, one value per session
+    after the first. ``bench`` is the passive alternative over the same days.
+    """
+
+    if len(bench) != len(days) - 1 or any(len(values) != len(bench) for values in returns.values()):
+        raise SimPortfolioError("Returns, benchmark, and dates do not line up.")
+    selected = walk_forward_select(returns, train=train, test=test, gap=gap)
     out_of_sample: list[float] = selected["returns"]
     bench_oos = bench[selected["first"]:]
-    window = {name: values[selected["first"]:] for name, values in returns.items()}
-    trial_sharpes = [sharpe(values) for values in window.values()]
-    trial_count = len(window) + extra_trials
+    trial_sharpes = [sharpe(values[selected["first"]:]) for values in returns.values()]
+    trial_count = len(returns) + extra_trials
     deflated = deflated_sharpe_ratio(out_of_sample, trial_sharpes, trial_count)
     overfit = probability_of_backtest_overfitting(returns)
     # Compare at equal volatility: a half-invested strategy should not win or
     # lose merely because it held more cash than the benchmark.
-    scale = _volatility(bench_oos) / _volatility(out_of_sample) if _volatility(out_of_sample) else 0.0
-    matched = [left * scale - right for left, right in zip(out_of_sample, bench_oos)]
-    excess = block_bootstrap_mean(matched)
-
+    own_volatility = _volatility(out_of_sample)
+    scale = _volatility(bench_oos) / own_volatility if own_volatility else 0.0
+    excess = block_bootstrap_mean([left * scale - right for left, right in zip(out_of_sample, bench_oos)])
     checks = {
         "deflated_sharpe": deflated >= MIN_DEFLATED_SHARPE,
         "overfit_probability": overfit <= MAX_OVERFIT_PROBABILITY,
@@ -138,19 +166,15 @@ def evaluate(
     }
     return {
         "disclaimer": "Historical simulation only. No broker connection or orders. Not financial advice.",
-        "symbols": symbols,
         "data_start": days[0].isoformat(),
         "data_end": days[-1].isoformat(),
         "sessions": len(days),
-        "costs_bps_each_side": format(config.fee_bps + config.slippage_bps, "f"),
-        "risk_policy": None if risk is None else risk.to_dict(),
-        "trials": trials,
         "trial_count_for_deflation": trial_count,
         "out_of_sample": {
             "start": days[selected["first"] + 1].isoformat(),
             "end": days[-1].isoformat(),
-            "selected": _performance(out_of_sample),
-            "benchmark": _performance(bench_oos),
+            "selected": performance(out_of_sample),
+            "benchmark": performance(bench_oos),
             "picks": [
                 {
                     "start": days[pick["start"] + 1].isoformat(),
@@ -162,15 +186,13 @@ def evaluate(
         },
         "deflated_sharpe_probability": round(deflated, 4),
         "overfit_probability": round(overfit, 4),
-        "annual_excess_at_equal_volatility": {
-            key: round(value * SESSIONS, 4) for key, value in excess.items()
-        },
+        "annual_excess_at_equal_volatility": {key: round(value * SESSIONS, 4) for key, value in excess.items()},
         "checks": checks,
         "verdict": "eligible_for_paper_trial" if all(checks.values()) else "rejected",
     }
 
 
-def _returns(equity: Sequence[Decimal]) -> list[float]:
+def simple_returns(equity: Sequence[Decimal | float]) -> list[float]:
     return [float(current / previous) - 1.0 for previous, current in zip(equity, equity[1:])]
 
 
@@ -179,7 +201,7 @@ def _volatility(returns: Sequence[float]) -> float:
     return math.sqrt(sum((value - mean) ** 2 for value in returns) / len(returns))
 
 
-def _performance(returns: Sequence[float]) -> dict:
+def performance(returns: Sequence[float]) -> dict:
     curve = [1.0]
     for value in returns:
         curve.append(curve[-1] * (1.0 + value))
@@ -222,8 +244,8 @@ def render_markdown(report: dict) -> str:
         "| --- | --- | --- | --- | --- |",
         *(_row(row["strategy"], row) for row in report["trials"]),
         "",
-        f"{len(report['symbols'])} symbols, {report['sessions']} sessions, "
-        f"{report['costs_bps_each_side']} bps cost per side. "
+        f"Symbols: {len(report['symbols'])}, {report['sessions']} sessions, "
+        f"{report['costs_note']}. "
         f"Deflation counts {report['trial_count_for_deflation']} trials.",
         "",
     ]
