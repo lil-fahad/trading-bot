@@ -30,14 +30,21 @@ jobs:
           call START.cmd
           if %ERRORLEVEL% NEQ 78 exit /b 1
           exit /b 0
-      - name: Bot process starts and stops on Windows
+      # CI has no Telegram token. Reaching Telegram and being refused proves the
+      # process, lock, config, and database all start; STOP must end the retries.
+      - name: Bot reaches Telegram and stops on request
         shell: pwsh
         run: |
           "TELEGRAM_BOT_TOKEN=12345678:$('A' * 35)`nTELEGRAM_OWNER_CHAT_ID=111" | Set-Content .env
           $p = Start-Process cmd -ArgumentList '/c START.cmd > start.log 2>&1' -PassThru
-          Start-Sleep 25
+          for ($i = 0; $i -lt 40; $i++) {
+            Start-Sleep 1
+            if ((Test-Path start.log) -and (Get-Content start.log -Raw) -match 'token is invalid') { break }
+          }
           if ($p.HasExited) { Get-Content start.log; throw "START.cmd exited early" }
           cmd /c STOP.cmd
           if (-not $p.WaitForExit(40000)) { Get-Content start.log; throw "STOP.cmd did not stop the bot" }
           Get-Content start.log
-          if (-not (Select-String -Path start.log -Pattern 'long-polling worker started' -Quiet)) { throw "worker never started" }
+          if (-not (Select-String -Path start.log -Pattern 'token is invalid' -Quiet)) { throw "worker never reached Telegram" }
+          if (-not (Select-String -Path start.log -Pattern 'Stop requested' -Quiet)) { throw "bot ended for another reason" }
+          exit 0
