@@ -1,0 +1,22 @@
+name: historical-options-replay
+
+on:
+  push:
+    branches: ["integration/autonomous-paper-platform"]
+    paths: ["market_replay/**", "scripts/probe_dolthub.py", ".github/workflows/historical-options-replay.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: options-replay-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/probe_dolthub.py
