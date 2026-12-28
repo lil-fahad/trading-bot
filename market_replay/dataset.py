@@ -1,0 +1,174 @@
+"""Turn daily chains and stock bars into labelled, point-in-time samples."""
+
+from __future__ import annotations
+
+from collections import Counter
+
+import numpy as np
+import pandas as pd
+
+from . import protocol as P
+
+CONTRACT = ["act_symbol", "expiration", "strike", "call_put"]
+FEATURES = [
+    "side", "delta", "days", "iv", "spread", "log_mid", "iv_rv20", "iv_rv60", "iv_change", "skew",
+    "ret1", "ret5", "ret20", "ret60", "ret120", "ret252", "rv20", "rv60", "volume_ratio", "from_high", "log_price",
+    "side_ret5", "side_ret20", "side_ret60", "market_ret5", "market_ret20", "market_rv20", "side_market_ret20",
+]
+
+
+def clean_chain(chain: pd.DataFrame, counts: Counter | None = None) -> pd.DataFrame:
+    """Drop quotes that could not have been traded. Every removal is counted."""
+
+    counts = Counter() if counts is None else counts
+    counts["rows"] += len(chain)
+    for column in ("strike", "bid", "ask", "delta", "vol"):
+        chain[column] = pd.to_numeric(chain[column], errors="coerce")
+    bad = {
+        "missing_value": chain[["strike", "bid", "ask"]].isna().any(axis=1),
+        "no_ask": chain["ask"] <= 0,
+        "crossed": chain["bid"] > chain["ask"],
+        "negative": chain["bid"] < 0,
+    }
+    keep = pd.Series(True, index=chain.index)
+    for reason, mask in bad.items():
+        counts[reason] += int((mask & keep).sum())
+        keep &= ~mask
+    chain = chain[keep]
+    duplicated = chain.duplicated(CONTRACT)
+    counts["duplicate"] += int(duplicated.sum())
+    return chain[~duplicated]
+
+
+def adjusted_closes(bars: pd.DataFrame, splits: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """Raw closes, split-adjusted closes, and volume as date x symbol tables.
+
+    Adjustment uses every split, but only ever enters features as ratios of
+    two closes, where a later split cancels out.
+    """
+
+    raw = bars.pivot(index="date", columns="act_symbol", values="close").sort_index()
+    volume = bars.pivot(index="date", columns="act_symbol", values="volume").reindex_like(raw)
+    adjusted = raw.copy()
+    for row in splits.itertuples():
+        if row.act_symbol in adjusted.columns and row.to_factor > 0 and row.for_factor > 0:
+            earlier = adjusted.index < row.ex_date
+            adjusted.loc[earlier, row.act_symbol] *= row.for_factor / row.to_factor
+            volume.loc[earlier, row.act_symbol] *= row.to_factor / row.for_factor
+    return raw, adjusted, volume
+
+
+def stock_features(adjusted: pd.DataFrame, volume: pd.DataFrame, market: str = "SPY") -> dict[str, pd.DataFrame]:
+    """Trailing features only: row t uses rows up to and including t."""
+
+    log_returns = np.log(adjusted).diff()
+    out = {f"ret{span}": adjusted / adjusted.shift(span) - 1 for span in (1, 5, 20, 60, 120, 252)}
+    for span in (20, 60):
+        out[f"rv{span}"] = log_returns.rolling(span, min_periods=span).std() * np.sqrt(252)
+    out["volume_ratio"] = volume.rolling(5).mean() / volume.rolling(60).mean()
+    out["from_high"] = adjusted / adjusted.rolling(252, min_periods=120).max() - 1
+    for name, source in (("market_ret5", "ret5"), ("market_ret20", "ret20"), ("market_rv20", "rv20")):
+        series = out[source][market]
+        out[name] = pd.DataFrame({column: series for column in adjusted.columns})
+    return out
+
+
+def pick_candidates(chain: pd.DataFrame, day: pd.Timestamp) -> pd.DataFrame:
+    """At most one call and one put per symbol, chosen without looking at outcomes."""
+
+    frame = chain.copy()
+    frame["days"] = (frame["expiration"] - day).dt.days
+    frame["mid"] = (frame["bid"] + frame["ask"]) / 2
+    frame["spread"] = (frame["ask"] - frame["bid"]) / frame["mid"]
+    size = frame["delta"].abs()
+    frame = frame[
+        size.between(*P.DELTA_RANGE) & frame["days"].between(*P.DAYS_RANGE)
+        & (frame["mid"] >= P.MIN_MID) & (frame["spread"] <= P.MAX_SPREAD) & (frame["bid"] > 0) & (frame["vol"] > 0)
+    ].copy()
+    if frame.empty:
+        return frame
+    frame["distance"] = (frame["days"] - P.TARGET_DAYS).abs() / P.TARGET_DAYS + (frame["delta"].abs() - P.TARGET_DELTA).abs()
+    frame = frame.sort_values(["distance", *CONTRACT]).drop_duplicates(["act_symbol", "call_put"])
+    frame["side"] = np.where(frame["call_put"] == "Call", 1.0, -1.0)
+    return frame
+
+
+def label(candidates: pd.DataFrame, entry: pd.DataFrame, exit_: pd.DataFrame, exit_close: pd.Series) -> pd.DataFrame:
+    """Observed net return from buying at the entry ask and selling at the exit bid.
+
+    When the archive has no exit quote the option is worth at least its
+    intrinsic value on the observed stock close, so that floor is used and flagged.
+    """
+
+    columns = [*CONTRACT, "bid", "ask"]
+    out = candidates.merge(
+        entry[columns].rename(columns={"bid": "entry_bid", "ask": "entry_ask"}), on=CONTRACT, how="left"
+    ).merge(exit_[columns].rename(columns={"bid": "exit_bid", "ask": "exit_ask"}), on=CONTRACT, how="left")
+    spread = (out["entry_ask"] - out["entry_bid"]) / ((out["entry_ask"] + out["entry_bid"]) / 2)
+    out["filled"] = out["entry_ask"].notna() & (out["entry_bid"] > 0) & (spread <= P.MAX_FILL_SPREAD)
+    intrinsic = (out["side"] * (out["act_symbol"].map(exit_close) - out["strike"])).clip(lower=0)
+    out["exit_estimated"] = out["exit_bid"].isna()
+    out["exit_value"] = out["exit_bid"].fillna(intrinsic)
+    paid = out["entry_ask"] * P.MULTIPLIER + P.FEE
+    received = (out["exit_value"] * P.MULTIPLIER - P.FEE).clip(lower=0)
+    out["net_return"] = received / paid - 1
+    return out
+
+
+def attach_features(
+    frame: pd.DataFrame, day: pd.Timestamp, stock: dict[str, pd.DataFrame], raw: pd.DataFrame, previous_iv: pd.Series | None
+) -> pd.DataFrame:
+    out = frame.copy()
+    for name, table in stock.items():
+        out[name] = out["act_symbol"].map(table.loc[day])
+    out["iv"] = out["vol"]
+    out["log_mid"], out["log_price"] = np.log(out["mid"]), np.log(out["act_symbol"].map(raw.loc[day]))
+    out["iv_rv20"], out["iv_rv60"] = out["iv"] / out["rv20"], out["iv"] / out["rv60"]
+    by_symbol = out.pivot_table(index="act_symbol", columns="call_put", values="iv").reindex(columns=["Call", "Put"])
+    out["skew"] = out["act_symbol"].map(by_symbol["Put"] - by_symbol["Call"])
+    out["iv_change"] = np.nan if previous_iv is None else out["iv"] / out["act_symbol"].map(previous_iv) - 1
+    for name in ("ret5", "ret20", "ret60", "market_ret20"):
+        out[f"side_{name}"] = out["side"] * out[name]
+    return out.replace([np.inf, -np.inf], np.nan)
+
+
+def build(sessions, load_chain, raw, stock, split_dates: dict[str, list[pd.Timestamp]], ordinal, log=lambda text: None):
+    """Walk the calendar once. ``load_chain(day)`` returns a chain or None."""
+
+    counts, frames, previous_iv = Counter(), [], None
+    for index, day in enumerate(sessions):
+        if ordinal(day) % P.CYCLE:
+            continue
+        if index + 1 + P.HOLD_SESSIONS >= len(sessions):
+            break
+        entry_day, exit_day = sessions[index + 1], sessions[index + 1 + P.HOLD_SESSIONS]
+        counts["decision_days"] += 1
+        chains = [load_chain(value) for value in (day, entry_day, exit_day)]
+        if any(chain is None for chain in chains) or day not in raw.index or exit_day not in raw.index:
+            counts["decision_days_without_data"] += 1
+            previous_iv = None
+            continue
+        candidates = pick_candidates(clean_chain(chains[0], counts), day)
+        if candidates.empty:
+            continue
+        featured = attach_features(candidates, day, stock, raw, previous_iv)
+        previous_iv = candidates.groupby("act_symbol")["vol"].mean()
+        # A split re-strikes the contract, so its quotes no longer match the same key.
+        affected = {symbol for symbol, dates in split_dates.items() if any(day < value <= exit_day for value in dates)}
+        counts["dropped_for_split"] += int(featured["act_symbol"].isin(affected).sum())
+        featured = featured[~featured["act_symbol"].isin(affected)]
+        labelled = label(featured, clean_chain(chains[1]), clean_chain(chains[2]), raw.loc[exit_day])
+        counts["candidates"] += len(labelled)
+        counts["unfilled"] += int((~labelled["filled"]).sum())
+        labelled = labelled[labelled["filled"]].copy()
+        unknown = labelled["net_return"].isna()
+        counts["no_outcome"] += int(unknown.sum())
+        labelled = labelled[~unknown]
+        counts["exit_estimated"] += int(labelled["exit_estimated"].sum())
+        labelled["date"], labelled["entry_date"], labelled["exit_date"] = day, entry_day, exit_day
+        frames.append(labelled)
+        if len(frames) % 25 == 0:
+            log(f"{day.date()} cohorts={len(frames)} samples={sum(map(len, frames))}")
+    if not frames:
+        raise ValueError("No decision day had complete data.")
+    return pd.concat(frames, ignore_index=True), counts

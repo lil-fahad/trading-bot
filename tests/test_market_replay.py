@@ -1,0 +1,138 @@
+"""Replay tests on invented quotes. They check mechanics, never market claims."""
+from collections import Counter
+from datetime import date
+
+import numpy as np
+import pytest
+
+pd = pytest.importorskip("pandas")
+pytest.importorskip("sklearn")
+
+from market_replay import protocol as P
+from market_replay.dataset import FEATURES, adjusted_closes, build, clean_chain, label, pick_candidates, stock_features
+from market_replay.experiment import assign_period, cohort_returns, interval, run, small_account
+from sim_portfolio.market import nyse_sessions
+from strategy_lab.strategies import session_ordinal
+
+DAY = pd.Timestamp("2026-06-01")
+
+
+def chain(rows):
+    return pd.DataFrame(rows, columns=["act_symbol", "expiration", "strike", "call_put", "bid", "ask", "delta", "vol"]).assign(
+        expiration=lambda frame: pd.to_datetime(frame["expiration"]))
+
+
+def test_untradeable_quotes_are_removed_and_counted():
+    counts = Counter()
+    good = ("AAPL", "2026-07-01", 100, "Call", 2.0, 2.1, 0.4, 0.3)
+    frame = clean_chain(chain([good, good, (*good[:4], 12.75, 12.70, 0.8, 0.5), (*good[:4], 0, 0, 0.1, 0.5), (*good[:4], None, 1, 0.1, 0.5)]), counts)
+    assert len(frame) == 1
+    assert (counts["crossed"], counts["no_ask"], counts["missing_value"], counts["duplicate"]) == (1, 1, 1, 1)
+
+
+def test_one_contract_per_side_nearest_the_target():
+    rows = [("AAPL", "2026-07-01", strike, kind, 2.0, 2.1, sign * delta, 0.3)
+            for kind, sign in (("Call", 1), ("Put", -1)) for strike, delta in ((95, 0.55), (100, 0.41), (105, 0.30))]
+    rows += [("WIDE", "2026-07-01", 100, "Call", 1.0, 2.0, 0.4, 0.3), ("SOON", "2026-06-05", 100, "Call", 2.0, 2.1, 0.4, 0.3)]
+    picked = pick_candidates(chain(rows), DAY)
+    assert sorted(zip(picked["act_symbol"], picked["call_put"], picked["strike"])) == [("AAPL", "Call", 100), ("AAPL", "Put", 100)]
+
+
+def test_labels_buy_the_ask_sell_the_bid_and_flag_estimates():
+    rows = [("AAPL", "2026-07-01", 100, "Call", 2.0, 2.1, 0.4, 0.3), ("MSFT", "2026-07-01", 50, "Put", 2.0, 2.1, -0.4, 0.3),
+            ("NVDA", "2026-07-01", 50, "Call", 2.0, 2.1, 0.4, 0.3)]
+    entry = chain([(*rows[0][:4], 2.4, 2.5, 0, 0), (*rows[1][:4], 2.4, 2.5, 0, 0), (*rows[2][:4], 1.0, 2.5, 0, 0)])
+    exit_ = chain([(*rows[0][:4], 5.0, 5.2, 0, 0)])
+    out = label(pick_candidates(chain(rows), DAY), entry, exit_, pd.Series({"AAPL": 105.0, "MSFT": 46.0})).set_index("act_symbol")
+    assert out.loc["AAPL", "net_return"] == pytest.approx((500 - 0.65) / (250 + 0.65) - 1)
+    assert not out.loc["AAPL", "exit_estimated"]
+    assert out.loc["MSFT", "exit_value"] == 4.0 and out.loc["MSFT", "exit_estimated"]
+    assert not out.loc["NVDA", "filled"]
+
+
+def test_splits_leave_no_jump():
+    days = pd.to_datetime(["2026-06-01", "2026-06-02", "2026-06-03"])
+    bars = pd.DataFrame({"date": days, "act_symbol": "X", "close": [100.0, 102.0, 10.3], "volume": [1.0, 1.0, 10.0]})
+    splits = pd.DataFrame({"act_symbol": ["X"], "ex_date": [days[2]], "to_factor": [10.0], "for_factor": [1.0]})
+    raw, adjusted, volume = adjusted_closes(bars, splits)
+    assert raw["X"].tolist() == [100.0, 102.0, 10.3]
+    assert adjusted["X"].tolist() == pytest.approx([10.0, 10.2, 10.3])
+    assert volume["X"].tolist() == [10.0, 10.0, 10.0]
+
+
+def test_periods_purge_labels_that_cross_a_boundary():
+    frame = pd.DataFrame({"date": pd.to_datetime(["2024-12-20", "2024-12-27", "2025-06-02", "2026-11-24", "2026-12-02"]),
+                          "exit_date": pd.to_datetime(["2024-12-31", "2025-01-07", "2025-06-10", "2026-12-03", "2026-12-10"])})
+    assert assign_period(frame).tolist() == ["train", "purged", "validation", "purged", "final"]
+
+
+@pytest.fixture(scope="module")
+def world():
+    """Four symbols, 2023 to December 2026, with prices that carry no signal."""
+    rng = np.random.default_rng(1)
+    days = [pd.Timestamp(day) for day in nyse_sessions(date(2021, 6, 1), date(2026, 12, 24))]
+    symbols = ["SPY", "AAA", "BBB", "CCC"]
+    close = pd.DataFrame(50 * np.exp(np.cumsum(rng.normal(0, 0.02, (len(days), 4)), axis=0)), index=days, columns=symbols)
+    volume = pd.DataFrame(1e6 * np.exp(rng.normal(0, 0.3, (len(days), 4))), index=days, columns=symbols)
+    first = days.index(pd.Timestamp("2023-01-03"))
+    sessions = days[first:]
+
+    def load(day):
+        rows = []
+        for symbol in symbols:
+            spot = close.loc[day, symbol]
+            for month in pd.date_range("2023-01-01", "2027-06-01", freq="MS"):
+                if 0 < (month - day).days < 60:
+                    for strike in range(max(1, int(spot * 0.6)), int(spot * 1.5) + 2):
+                        for kind, sign in (("Call", 1), ("Put", -1)):
+                            mid = max(sign * (spot - strike), 0) + 2.5 * np.exp(-abs(spot - strike) / 8)
+                            delta = sign / (1 + np.exp(-sign * (spot - strike) / 5))
+                            rows.append((symbol, month, strike, kind, round(mid * 0.98, 2), round(mid * 1.02, 2), delta, 0.3))
+        return chain(rows)
+    return sessions, load, close, volume
+
+
+def make(world, sessions=None, close=None):
+    base_sessions, load, base_close, volume = world
+    close = base_close if close is None else close
+    return build(sessions or base_sessions, load, close, stock_features(close, volume.reindex_like(close)), {},
+                 lambda day: session_ordinal(day.date()))
+
+
+def test_future_prices_cannot_change_features(world):
+    sessions, _, close, _ = world
+    cut = sessions[300]
+    changed = close.copy()
+    changed.loc[changed.index > cut] *= 3
+    before, _ = make(world, sessions[:340])
+    after, _ = make(world, sessions[:340], changed)
+    left, right = (frame[frame["date"] <= cut][["date", "act_symbol", "call_put", *FEATURES]].reset_index(drop=True) for frame in (before, after))
+    assert len(left) > 100
+    pd.testing.assert_frame_equal(left, right)
+
+
+def test_whole_experiment_finds_no_edge_in_noise(world):
+    frame, counts = make(world)
+    report = run(frame)
+    assert set(report["periods"]) == {"train", "validation", "test", "final"}
+    assert not report["passes"]
+    assert (frame["entry_date"] > frame["date"]).all() and (frame["exit_date"] > frame["entry_date"]).all()
+    assert counts["unfilled"] + len(frame) + counts["no_outcome"] == counts["candidates"]
+    account = report["test_account"]
+    assert account["end"] == pytest.approx(500 + sum(trade["pnl"] for trade in account["log"]), abs=0.05 * len(account["log"]))
+
+
+def test_account_never_spends_more_than_it_has():
+    frame = pd.DataFrame({
+        "date": DAY, "act_symbol": list("ABCDE"), "call_put": "Call", "strike": 10.0, "expiration": DAY, "entry_date": DAY, "exit_date": DAY,
+        "entry_ask": [0.5, 0.9, 0.4, 3.0, 0.45], "exit_value": 0.0, "exit_estimated": False, "net_return": -1.0})
+    result = small_account(frame, np.array([5, 4, 3, 2, 1.0]))
+    assert [trade["symbol"] for trade in result["log"]] == ["A", "B", "C", "E"]
+    assert 0 < result["end"] == pytest.approx(500 - 50.65 - 90.65 - 2 * 40.65 - 2 * 45.65, abs=0.01)
+
+
+def test_interval_and_ranking_are_deterministic():
+    values = np.linspace(-1, 1, 50)
+    assert interval(values) == interval(values)
+    frame = pd.DataFrame({"date": DAY, "act_symbol": ["B", "A"], "call_put": "Call", "net_return": [1.0, 0.0]})
+    assert cohort_returns(frame, np.array([1.0, 1.0]), top=1).iloc[0] == 0.0

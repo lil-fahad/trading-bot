@@ -1,5 +1,7 @@
 name: historical-options-replay
 
+# Replays the US options market on observed end-of-day quotes. Paper research only.
+# The archive is cloned per run and is not republished: only results are uploaded.
 on:
   push:
     branches: ["integration/autonomous-paper-platform"]
@@ -14,20 +16,33 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  probe:
+  replay:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
-      - name: Clone size and speed
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -q -r requirements-sim.txt pandas scikit-learn pytest
+      - name: Test the replay engine
+        run: python -m pytest -q --noconftest tests/test_market_replay.py
+      - name: Clone the public archives
         run: |
-          df -h / /mnt | cat
-          curl -sSL https://github.com/dolthub/dolt/releases/latest/download/dolt-linux-amd64.tar.gz | tar xz -C /tmp
-          export PATH=/tmp/dolt-linux-amd64/bin:$PATH; dolt version
-          mkdir -p /mnt/d 2>/dev/null || sudo mkdir -p /mnt/d && sudo chown $USER /mnt/d; cd /mnt/d
-          (time timeout 600 dolt clone --depth 1 post-no-preference/stocks >/tmp/s.txt 2>&1) 2>&1 | grep real; tail -c 300 /tmp/s.txt; du -sh stocks || true
-          timeout 1200 dolt clone --depth 1 post-no-preference/options >/tmp/o.txt 2>&1 & P=$!
-          for i in $(seq 1 40); do sleep 30; echo "$((i*30))s $(du -sm options 2>/dev/null | cut -f1)MB"; kill -0 $P 2>/dev/null || break; done
-          tail -c 400 /tmp/o.txt; df -h / /mnt | cat
-          if [ -d options/.dolt ]; then cd options; time timeout 300 dolt sql -r csv -q "select date,count(*) n,count(distinct act_symbol) s from option_chain where date>='2026-12-01' group by date"; fi
-          cd ../stocks && time dolt sql -r csv -q "select min(date),max(date),count(*) from ohlcv"
+          curl -sSfL https://github.com/dolthub/dolt/releases/latest/download/dolt-linux-amd64.tar.gz | tar xz -C /tmp
+          echo /tmp/dolt-linux-amd64/bin >> "$GITHUB_PATH"
+          mkdir -p "$RUNNER_TEMP/archive" && cd "$RUNNER_TEMP/archive"
+          for name in stocks options; do
+            /tmp/dolt-linux-amd64/bin/dolt clone --depth 1 "post-no-preference/$name" > "$name.log" 2>&1 || { tail -c 500 "$name.log"; exit 1; }
+          done
+          (cd options && dolt=/tmp/dolt-linux-amd64/bin/dolt && $dolt log -n 1 | head -4)
+      - name: Replay
+        run: |
+          python -m market_replay --options "$RUNNER_TEMP/archive/options" --stocks "$RUNNER_TEMP/archive/stocks" \
+            --work "$RUNNER_TEMP/work" --output artifacts/replay
+          cat artifacts/replay/replay.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: options-replay
+          path: artifacts/replay
