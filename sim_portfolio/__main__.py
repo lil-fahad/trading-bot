@@ -14,6 +14,7 @@ from .engine import SimConfig
 from .errors import SimPortfolioError
 from .ledger import SimulatedPortfolio
 from .prices import load_prices_csv, load_signals_csv
+from .risk import RiskPolicy
 from .telegram_cmd import read_only_summary_command
 
 
@@ -29,7 +30,23 @@ def _config_from_args(args) -> SimConfig:
         fraction=Decimal(args.fraction),
         fixed_notional=fixed,
         max_gross_fraction=Decimal(args.max_gross),
+        risk=_risk_from_args(args),
     )
+
+
+def _risk_from_args(args) -> RiskPolicy | None:
+    limits = {
+        "stop_loss": args.stop_loss,
+        "trailing_stop": args.trailing_stop,
+        "target_volatility": args.target_volatility,
+        "max_open_positions": args.max_positions,
+        "daily_loss_limit": args.daily_loss_limit,
+        "max_drawdown": args.max_drawdown,
+        "drawdown_cooldown_sessions": args.drawdown_cooldown,
+    }
+    if all(value is None for value in limits.values()):
+        return None
+    return RiskPolicy(**limits)
 
 
 def _add_cost_args(parser: argparse.ArgumentParser) -> None:
@@ -40,6 +57,14 @@ def _add_cost_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--fraction", default="0.10")
     parser.add_argument("--fixed-notional", default=None)
     parser.add_argument("--max-gross", default="1")
+    risk = parser.add_argument_group("risk limits (all off by default; stops fill at the next close)")
+    risk.add_argument("--stop-loss", default=None, help="Loss from entry that closes a position, e.g. 0.08")
+    risk.add_argument("--trailing-stop", default=None, help="Decline from the best close that closes a position")
+    risk.add_argument("--target-volatility", default=None, help="Annualized volatility per position; only shrinks size")
+    risk.add_argument("--max-positions", type=int, default=None)
+    risk.add_argument("--daily-loss-limit", default=None, help="Session loss that blocks entries next session")
+    risk.add_argument("--max-drawdown", default=None, help="Drawdown that liquidates and halts entries")
+    risk.add_argument("--drawdown-cooldown", type=int, default=None, help="Sessions to stay halted; default is permanent")
 
 
 def build_parser() -> argparse.ArgumentParser:

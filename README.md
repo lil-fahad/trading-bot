@@ -189,6 +189,32 @@ python -m unittest discover -s tests -v
 
 The files in `examples/us_nyse/` are synthetic fixtures, not a market-data download. Price CSV columns: `date`, `close`, and optional `symbol`, `dividend`, and `split_ratio`. `close` must be split-adjusted but not dividend-adjusted; `dividend` is the cash distribution per split-adjusted share on the ex-date; `split_ratio` is recorded as corporate-action provenance and is not applied to quantities again. `date` is an NYSE session date. Signal CSV columns: `symbol`, `as_of`, `horizon`, `direction` (`long`, `short`, or `flat`), and optional `source`. The Arabic Telegram text is available from `read_only_summary_command` only when `enabled=True` and the sender is the owner; the default is off, and the handler ignores every other command.
 
+### Risk limits
+
+Risk limits are optional and off by default. Add them to `replay` or `init`:
+
+```bash
+python -m sim_portfolio replay \
+  --ledger /tmp/sim-portfolio.sqlite --portfolio guarded \
+  --prices examples/us_nyse/prices.csv --signals examples/us_nyse/signals.csv \
+  --stop-loss 0.08 --trailing-stop 0.12 --max-positions 10 \
+  --daily-loss-limit 0.03 --max-drawdown 0.20 --drawdown-cooldown 21
+```
+
+`--target-volatility 0.25` also shrinks positions in volatile names; it needs 21 earlier closes and rejects a trade without them. Stops are seen at a close and filled at the symbol's next close, so a gap can lose more than the limit. A drawdown breach closes everything and blocks entries for the cooldown, or permanently when no cooldown is given. The summary reports `exits_by_reason`.
+
+## Strategy validation
+
+`strategy_lab` runs trend, moving-average, and pullback rules through the same costed engine, then tests whether the result beats luck. It reads local CSV files with `date,close,symbol`, and every symbol must cover the same sessions.
+
+```bash
+python -m strategy_lab validate --prices data/AAPL.csv data/MSFT.csv --output artifacts/validation
+python -m strategy_lab signals --prices data/AAPL.csv data/MSFT.csv \
+  --strategy rule:trend:h21 --output signals.csv   # input for: python -m sim_portfolio record
+```
+
+The bundled rules were **rejected** on 20 US large caps from 1990 to 2022. See [ADR-0002](docs/adr/0002-risk-policy-and-strategy-validation.md). Use `--extra-trials` to count other configurations already tried on the same data. This is research tooling, not a recommendation to trade.
+
 ## Checks
 
 ```bash

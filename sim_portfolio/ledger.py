@@ -27,6 +27,7 @@ from .engine import (
 from .errors import SimPortfolioError
 from .market import CURRENCY, EXCHANGE, TIMEZONE
 from .prices import PriceBar, load_prices_csv
+from .risk import RiskPolicy
 from .reports import arabic_summary, build_summary, export_csv
 from .signals import ForecastSignal, signals_from_forecaster
 
@@ -83,7 +84,8 @@ CREATE TABLE IF NOT EXISTS trades (
     exit_fill TEXT,
     exit_fee TEXT,
     pnl TEXT,
-    status TEXT NOT NULL
+    status TEXT NOT NULL,
+    exit_reason TEXT
 );
 CREATE TABLE IF NOT EXISTS marks (
     portfolio_id TEXT NOT NULL REFERENCES portfolios(id),
@@ -112,6 +114,7 @@ def config_to_dict(config: SimConfig) -> dict:
         "timezone": config.timezone,
         "currency": config.currency,
         "allow_short": config.allow_short,
+        "risk": None if config.risk is None else config.risk.to_dict(),
     }
 
 
@@ -131,6 +134,7 @@ def config_from_dict(payload: dict) -> SimConfig:
         timezone=str(payload.get("timezone", TIMEZONE)),
         currency=str(payload.get("currency", CURRENCY)),
         allow_short=payload.get("allow_short", False),
+        risk=None if payload.get("risk") is None else RiskPolicy.from_dict(payload["risk"]),
     )
 
 
@@ -163,6 +167,9 @@ class SimulatedPortfolio:
                 connection.execute("ALTER TABLE prices ADD COLUMN dividend TEXT NOT NULL DEFAULT '0'")
             if "split_ratio" not in price_columns:
                 connection.execute("ALTER TABLE prices ADD COLUMN split_ratio TEXT NOT NULL DEFAULT '1'")
+            trade_columns = {row["name"] for row in connection.execute("PRAGMA table_info(trades)")}
+            if "exit_reason" not in trade_columns:
+                connection.execute("ALTER TABLE trades ADD COLUMN exit_reason TEXT")
             connection.commit()
         finally:
             connection.close()
@@ -356,7 +363,7 @@ class SimulatedPortfolio:
                 (portfolio_id,),
             ).fetchall()
             trades = connection.execute(
-                "SELECT pnl, status FROM trades WHERE portfolio_id = ?",
+                "SELECT pnl, status, exit_reason FROM trades WHERE portfolio_id = ?",
                 (portfolio_id,),
             ).fetchall()
             signals = connection.execute(
@@ -390,6 +397,7 @@ class SimulatedPortfolio:
             rejected_trades=sum(1 for row in signals if row["status"] == "rejected"),
             pending_signals=sum(1 for row in signals if row["status"] == "recorded"),
             signal_hits=directional,
+            exit_reasons=[row["exit_reason"] for row in trades if row["status"] == "closed" and row["exit_reason"]],
         )
 
     def arabic_text(self, portfolio_id: str) -> str:
@@ -533,8 +541,8 @@ def _insert_lot(connection: sqlite3.Connection, portfolio_id: str, lot: LotResul
     connection.execute(
         """INSERT INTO trades (
             signal_id, portfolio_id, symbol, side, qty, entry_date, entry_close, entry_fill, entry_fee,
-            exit_date, exit_close, exit_fill, exit_fee, pnl, status
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            exit_date, exit_close, exit_fill, exit_fee, pnl, status, exit_reason
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         (
             lot.signal_id,
             portfolio_id,
@@ -551,6 +559,7 @@ def _insert_lot(connection: sqlite3.Connection, portfolio_id: str, lot: LotResul
             _fmt(lot.exit_fee),
             _fmt(lot.pnl),
             lot.status,
+            lot.exit_reason,
         ),
     )
 
