@@ -419,3 +419,33 @@ python scripts/run_real_market_backtest.py --symbols SPY AAPL MSFT NVDA --source
 ```
 
 The browser collector is an explicit provider selection: it never silently switches to another source. It validates ticker, USD currency, dates, positive finite closes, volume, dividends and split events. The existing backtest still rejects missing NYSE sessions before replay. Yahoo may throttle or block automated access; the collector reports a failure instead of fabricating or filling missing prices. Use only in compliance with Yahoo Finance's terms and applicable data rights. This is historical research/paper testing only; it does not connect to a broker or place orders.
+
+## HGraph forecast candidate pipeline (optional)
+
+The `hgraph_signals` package provides an optional HGraph 0.8 graph for turning forecast return and confidence streams into **BUY/SELL candidates**. It is a research/validation component, not a broker or order-execution path.
+
+Install its isolated extra with:
+
+```bash
+pip install -r requirements-hgraph.txt
+python -m pytest tests/test_hgraph_signals.py
+```
+
+The graph emits a candidate only when the absolute expected return meets `min_abs_return` and confidence meets `min_confidence`. Invalid/non-finite values, out-of-range confidence, and sub-threshold forecasts fail closed. Both forecast and confidence must tick in the same HGraph evaluation cycle; a missing tick never reuses the previous cycle's value. Short candidates can be disabled with `allow_short=False`. Thresholds are fixed at graph-wiring time. The optional dependency is installed in CI for behavioral tests but is deliberately excluded from the production Telegram Docker image; no existing bot process, Telegram command, paper ledger, or live execution setting is changed.
+
+To apply the gate to the existing walk-forward paper forecaster, wrap it before passing it to the paper simulator:
+
+```python
+from hgraph_signals import HGraphGatedForecaster
+from sim_portfolio import PretrainedForecastForecaster, SimulatedPortfolio
+
+base = PretrainedForecastForecaster(
+    model="chronos-bolt-tiny", horizon=5, enabled=True, allow_download=False
+)
+gated = HGraphGatedForecaster(
+    base, min_abs_return=0.01, min_confidence=0.70, allow_short=False
+)
+# Pass the gated wrapper in place of base to SimulatedPortfolio.replay(...).
+```
+
+The wrapper is opt-in and paper-replay only. It returns no signal when confidence/return is missing, a gate fails, or the model direction disagrees with the gated direction. Short candidates are disabled by default. The wrapper currently evaluates one forecast tick per call; use it for controlled research runs and measure replay overhead before large universes.
