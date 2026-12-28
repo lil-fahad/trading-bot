@@ -63,16 +63,19 @@ PRETRAINED_MODELS = ("chronos-bolt-tiny", "timesfm-2.5")
 
 
 def sahm_predictor(key: str):
-    """Models from fahad-sahm-personal-api PR 9, called the way its API calls them."""
+    """Models from fahad-sahm-personal-api PR 9.
 
-    import pandas as pd
+    Fits the model on the closes directly. PR 9's ``prepare_prices`` is skipped:
+    it can drop or insert sessions and rescales every price after a move above
+    about 15%, and these closes are already checked against the NYSE calendar.
+    """
+
     from sahm_api.errors import SahmAPIError
-    from sahm_api.forecasting import forecast
+    from sahm_api.forecasting import make_forecaster
 
     def predict(history, steps):
-        closes = pd.Series([float(bar.close) for bar in history], index=pd.DatetimeIndex([bar.date for bar in history]))
         try:
-            body = forecast(closes, model=key, horizon=steps)
+            body = make_forecaster(key).fit([float(bar.close) for bar in history]).predict(steps)
         except SahmAPIError as exc:
             if exc.code != "FORECAST_FAILED":
                 raise RuntimeError(f"{key}: {exc.code}: {exc.message}") from None
