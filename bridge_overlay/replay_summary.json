@@ -1,0 +1,56 @@
+{
+  "run_id": "options-replay-v3",
+  "passes": false,
+  "test_first": "2026-01-07",
+  "test_last": "2026-11-13",
+  "leaderboard": [
+    {
+      "name": "كل العقود المؤهلة",
+      "mean": -0.143,
+      "low": -0.167,
+      "high": -0.118
+    },
+    {
+      "name": "ridge",
+      "mean": -0.092,
+      "low": -0.157,
+      "high": -0.022
+    },
+    {
+      "name": "cheap_volatility",
+      "mean": -0.118,
+      "low": -0.156,
+      "high": -0.079
+    },
+    {
+      "name": "random",
+      "mean": -0.127,
+      "low": -0.171,
+      "high": -0.076
+    },
+    {
+      "name": "momentum_20d",
+      "mean": -0.131,
+      "low": -0.201,
+      "high": -0.058
+    },
+    {
+      "name": "volume_surge",
+      "mean": -0.135,
+      "low": -0.166,
+      "high": -0.102
+    },
+    {
+      "name": "boosted_trees",
+      "mean": -0.158,
+      "low": -0.225,
+      "high": -0.086
+    },
+    {
+      "name": "reversal_5d",
+      "mean": -0.189,
+      "low": -0.249,
+      "high": -0.124
+    }
+  ]
+}

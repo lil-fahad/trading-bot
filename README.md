@@ -215,6 +215,20 @@ python -m strategy_lab signals --prices data/AAPL.csv data/MSFT.csv \
 
 The bundled rules were **rejected** on 20 US large caps from 1990 to 2022. See [ADR-0002](docs/adr/0002-risk-policy-and-strategy-validation.md). Use `--extra-trials` to count other configurations already tried on the same data. This is research tooling, not a recommendation to trade.
 
+## Options desk (paper)
+
+The bot trades SPY and SPX paper contracts by itself after `/optionson`. `options_desk` sizes each trade so the whole premium is at most 1% of equity, blocks entries after a 3% daily loss, three straight losses, or four trades, and closes everything at a 15% drawdown until the owner restarts it. Fills use an assumed bid and ask plus fees; premiums are still modelled, not live option quotes. With a USD 100,000 paper account the 1% rule often leaves SPX too large to trade.
+
+`bridge_overlay/` holds the maintained versions of modules that also exist in the source archive. Edit them there.
+
+## Historical options replay
+
+`market_replay` rebuilds past sessions from observed bid and ask quotes for about 1,500 symbols and tests rules and trained models on them. Latest result: **no ranking was profitable in 2026** ([evidence](docs/evidence/options-replay-v3.md)). It runs in the `historical-options-replay` workflow, or locally with `REPLAY.cmd` (about 15 GB of disk).
+
+## Windows
+
+Install Python 3.12, then run `SETUP-WINDOWS.cmd`, fill in `.env`, and run `TEST.cmd` and `START.cmd`. `STOP.cmd` stops the bot. `REPLAY.cmd`, `BACKTEST.cmd`, `TRAIN.cmd`, and `REPORT.cmd` run the research tools.
+
 ## Checks
 
 ```bash
