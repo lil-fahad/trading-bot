@@ -12,10 +12,8 @@ from pathlib import Path
 import pandas as pd
 
 from sim_portfolio.market import nyse_sessions
-from strategy_lab.strategies import session_ordinal
 
-from . import protocol as P
-from .dataset import adjusted_closes, build, stock_features
+from .dataset import adjusted_closes, build, schedule, stock_features
 from .experiment import render, run
 
 
@@ -39,7 +37,7 @@ class Chains:
         for day in wanted:
             self.wanted.setdefault(day.strftime("%Y-%m"), []).append(day.strftime("%Y-%m-%d"))
 
-    def __call__(self, day: pd.Timestamp) -> pd.DataFrame | None:
+    def __call__(self, day: pd.Timestamp) -> pd.DataFrame:
         month = day.strftime("%Y-%m")
         if month not in self.months:
             days = ",".join(f"'{value}'" for value in self.wanted[month])
@@ -47,12 +45,10 @@ class Chains:
                           f"FROM option_chain WHERE date IN ({days})", self.work / f"chain-{month}.csv")
             frame = pd.read_csv(path, dtype={"act_symbol": str, "call_put": "category"}, keep_default_na=False,
                                 na_values={"bid": [""], "ask": [""], "delta": [""], "vol": [""]}, parse_dates=["date", "expiration"])
-            path.unlink()
             self.months[month] = {key: rows.drop(columns="date") for key, rows in frame.groupby("date")}
             for old in sorted(self.months)[:-2]:
                 del self.months[old]
-        chain = self.months[month].get(day)
-        return None if chain is None else chain.copy()
+        return self.months[month][day].copy()
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -61,7 +57,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--stocks", type=Path, required=True, help="Clone of post-no-preference/stocks")
     parser.add_argument("--work", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--start", type=date.fromisoformat, default=date(2019, 2, 1))
+    parser.add_argument("--start", type=date.fromisoformat, default=date(2019, 6, 1))
     parser.add_argument("--end", type=date.fromisoformat, default=date(2026, 12, 24))
     args = parser.parse_args(argv)
     args.work.mkdir(parents=True, exist_ok=True)
@@ -71,27 +67,27 @@ def main(argv: list[str] | None = None) -> int:
         print(text, file=sys.stderr, flush=True)
 
     sessions = [pd.Timestamp(day) for day in nyse_sessions(args.start, args.end)]
-
-    def ordinal(day: pd.Timestamp) -> int:
-        return session_ordinal(day.date())
-
-    # Decisions fall on remainder 0; entries and exits both fall on remainder 1.
-    assert P.HOLD_SESSIONS % P.CYCLE == 0
-    chains = Chains(args.options, args.work, [day for day in sessions if ordinal(day) % P.CYCLE in (0, 1)])
-    listed = pd.read_csv(export(args.options, "SELECT DISTINCT act_symbol FROM option_chain WHERE date IN "
-                                f"({','.join(repr(str(day.date())) for day in sessions[::60])})", args.work / "symbols.csv"),
-                         dtype=str, keep_default_na=False)["act_symbol"]
-    log(f"{len(listed)} symbols seen in the archive")
-    names = ",".join(f"'{symbol}'" for symbol in sorted({*listed, "SPY"}))
-    bars = pd.read_csv(export(args.stocks, f"SELECT date,act_symbol,close,volume FROM ohlcv WHERE date>='2017-06-01' AND act_symbol IN ({names})",
-                              args.work / "bars.csv"), dtype={"act_symbol": str}, keep_default_na=False, na_values={"close": [""], "volume": [""]}, parse_dates=["date"])
-    splits = pd.read_csv(export(args.stocks, "SELECT act_symbol,ex_date,to_factor,for_factor FROM split WHERE ex_date>='2017-06-01'",
+    listed = pd.read_csv(export(args.options, f"SELECT DISTINCT date FROM option_chain WHERE date BETWEEN '{args.start}' AND '{args.end}'",
+                                args.work / "days.csv"), parse_dates=["date"])["date"]
+    plan = schedule(sessions, set(listed))
+    log(f"{len(listed)} observation days, {len(plan)} trades scheduled from {plan[0][0].date()} to {plan[-1][0].date()}")
+    chains = Chains(args.options, args.work, sorted({day for step in plan for day in step}))
+    # Filtering here is far quicker than sending the database thousands of names.
+    path = export(args.stocks, "SELECT date,act_symbol,close,volume FROM ohlcv WHERE date>='2018-01-01'", args.work / "bars.csv")
+    # Names from throughout the history, so companies that later left are kept.
+    symbols = {"SPY"}.union(*(chains(step[0])["act_symbol"] for step in plan[::12]))
+    chains.months.clear()
+    tables = pd.read_csv(path, dtype={"act_symbol": str}, keep_default_na=False, na_values={"close": [""], "volume": [""]},
+                         parse_dates=["date"], chunksize=2_000_000)
+    bars = pd.concat([table[table["act_symbol"].isin(symbols)] for table in tables], ignore_index=True)
+    log(f"{len(symbols)} symbols, {len(bars)} daily bars")
+    splits = pd.read_csv(export(args.stocks, "SELECT act_symbol,ex_date,to_factor,for_factor FROM split WHERE ex_date>='2018-01-01'",
                                 args.work / "splits.csv"), dtype={"act_symbol": str}, keep_default_na=False, parse_dates=["ex_date"])
-    bars = bars[(bars["close"] > 0) & bars["date"].isin([pd.Timestamp(d) for d in nyse_sessions(date(2017, 6, 1), args.end)])]
+    bars = bars[(bars["close"] > 0) & bars["date"].isin([pd.Timestamp(d) for d in nyse_sessions(date(2018, 1, 1), args.end)])]
     raw, adjusted, volume = adjusted_closes(bars, splits)
     log(f"stock table {raw.shape}")
     split_dates = splits.groupby("act_symbol")["ex_date"].apply(list).to_dict()
-    frame, counts = build(sessions, chains, raw, stock_features(adjusted, volume), split_dates, ordinal, log)
+    frame, counts = build(plan, chains, raw, stock_features(adjusted, volume), split_dates, log)
     report = run(frame)
     report["data_quality"] = dict(counts)
     report["source"] = "DoltHub post-no-preference/options and /stocks, observed end-of-day quotes"

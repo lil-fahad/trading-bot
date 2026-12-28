@@ -9,10 +9,9 @@ pd = pytest.importorskip("pandas")
 pytest.importorskip("sklearn")
 
 from market_replay import protocol as P
-from market_replay.dataset import FEATURES, adjusted_closes, build, clean_chain, label, pick_candidates, stock_features
+from market_replay.dataset import FEATURES, adjusted_closes, build, clean_chain, label, pick_candidates, schedule, stock_features
 from market_replay.experiment import assign_period, cohort_returns, interval, run, small_account
 from sim_portfolio.market import nyse_sessions
-from strategy_lab.strategies import session_ordinal
 
 DAY = pd.Timestamp("2026-06-01")
 
@@ -95,8 +94,23 @@ def world():
 def make(world, sessions=None, close=None):
     base_sessions, load, base_close, volume = world
     close = base_close if close is None else close
-    return build(sessions or base_sessions, load, close, stock_features(close, volume.reindex_like(close)), {},
-                 lambda day: session_ordinal(day.date()))
+    used = sessions or base_sessions
+    # Like the real archive: Monday, Wednesday, Friday until 2025, then daily.
+    observed = {day for day in used if day.year >= 2025 or day.dayofweek in (0, 2, 4)}
+    return build(schedule(used, observed), load, close, stock_features(close, volume.reindex_like(close)), {})
+
+
+def test_schedule_chains_sales_into_purchases_and_skips_gaps():
+    sessions = [pd.Timestamp(day) for day in nyse_sessions(date(2024, 1, 2), date(2024, 6, 28))]
+    observed = {day for day in sessions if day.dayofweek in (0, 2, 4) and not pd.Timestamp("2024-03-01") <= day <= pd.Timestamp("2024-04-01")}
+    plan = schedule(sessions, observed)
+    place = {day: index for index, day in enumerate(sessions)}
+    for decision, entry, exit_ in plan:
+        assert 1 <= place[entry] - place[decision] <= P.MAX_ENTRY_DELAY
+        assert P.HOLD_SESSIONS <= place[exit_] - place[entry] <= P.MAX_HOLD
+        assert {decision, entry, exit_} <= observed
+    assert all(later[1] >= earlier[2] for earlier, later in zip(plan, plan[1:]))
+    assert sum(later[1] == earlier[2] for earlier, later in zip(plan, plan[1:])) >= len(plan) - 3
 
 
 def test_future_prices_cannot_change_features(world):

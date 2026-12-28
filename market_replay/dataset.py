@@ -132,22 +132,37 @@ def attach_features(
     return out.replace([np.inf, -np.inf], np.nan)
 
 
-def build(sessions, load_chain, raw, stock, split_dates: dict[str, list[pd.Timestamp]], ordinal, log=lambda text: None):
-    """Walk the calendar once. ``load_chain(day)`` returns a chain or None."""
+def schedule(sessions: list[pd.Timestamp], observed: set[pd.Timestamp]) -> list[tuple[pd.Timestamp, pd.Timestamp, pd.Timestamp]]:
+    """Decision, purchase, and sale days. Depends on the calendar, never on prices."""
+
+    position = {day: index for index, day in enumerate(sessions)}
+    days = [day for day in sessions if day in observed]
+    out, index = [], 0
+    while index + 1 < len(days):
+        decision, entry = days[index], days[index + 1]
+        if position[entry] - position[decision] > P.MAX_ENTRY_DELAY:
+            index += 1
+            continue
+        exit_index = next((i for i in range(index + 2, len(days)) if position[days[i]] - position[entry] >= P.HOLD_SESSIONS), None)
+        if exit_index is None:
+            break
+        if position[days[exit_index]] - position[entry] <= P.MAX_HOLD:
+            out.append((decision, entry, days[exit_index]))
+        index = exit_index - 1
+    return out
+
+
+def build(plan, load_chain, raw, stock, split_dates: dict[str, list[pd.Timestamp]], log=lambda text: None):
+    """Walk the schedule once. ``load_chain(day)`` returns that day's chain."""
 
     counts, frames, previous_iv = Counter(), [], None
-    for index, day in enumerate(sessions):
-        if ordinal(day) % P.CYCLE:
-            continue
-        if index + 1 + P.HOLD_SESSIONS >= len(sessions):
-            break
-        entry_day, exit_day = sessions[index + 1], sessions[index + 1 + P.HOLD_SESSIONS]
+    for day, entry_day, exit_day in plan:
         counts["decision_days"] += 1
-        chains = [load_chain(value) for value in (day, entry_day, exit_day)]
-        if any(chain is None for chain in chains) or day not in raw.index or exit_day not in raw.index:
-            counts["decision_days_without_data"] += 1
+        if any(value not in raw.index for value in (day, entry_day, exit_day)):
+            counts["decision_days_without_stock_data"] += 1
             previous_iv = None
             continue
+        chains = [load_chain(value) for value in (day, entry_day, exit_day)]
         candidates = pick_candidates(clean_chain(chains[0], counts), day)
         if candidates.empty:
             continue

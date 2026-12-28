@@ -1,13 +1,21 @@
-"""The experiment, fixed before any result was seen. Changing it needs a new run id."""
+"""The experiment, fixed before any result was seen. Changing it needs a new run id.
+
+v1 never produced a result. It assumed a chain for every session, but the
+archive holds Mondays, Wednesdays, and Fridays for most of its history, so v2
+trades on the archive's own observation days instead.
+"""
 
 from __future__ import annotations
 
 from datetime import date
 
-RUN_ID = "options-replay-v1"
+RUN_ID = "options-replay-v2"
 
-HOLD_SESSIONS = 5  # decide at close t, buy at t+1, sell at t+1+HOLD_SESSIONS
-CYCLE = 5  # one decision every CYCLE sessions, so cohorts do not overlap by more than a day
+# Decide on one observation day, buy on the next, and sell on the first one at
+# least HOLD_SESSIONS later. The next purchase is on that same day.
+HOLD_SESSIONS = 5
+MAX_ENTRY_DELAY = 3  # sessions between decision and purchase
+MAX_HOLD = 8  # a longer gap in the archive means no trade
 
 # Contract eligibility at the decision close.
 TARGET_DELTA, DELTA_RANGE = 0.40, (0.25, 0.60)
