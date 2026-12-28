@@ -139,7 +139,7 @@ def train(args) -> int:
 
 
 def report(_args) -> int:
-    found = sorted(REPORTS.rglob("*.md")) or [ROOT / "docs" / "evidence" / "options-replay-v2.md"]
+    found = sorted(REPORTS.rglob("*.md")) or [ROOT / "docs" / "evidence" / "options-replay-v3.md"]
     for path in found:
         if path.is_file():
             print(f"\n===== {path.relative_to(ROOT)} =====\n{path.read_text(encoding='utf-8')}")

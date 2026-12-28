@@ -25,7 +25,7 @@ Updated 2026-12-28. Integration branch: `integration/autonomous-paper-platform`.
 
 ## Evidence
 
-- Options replay on observed quotes: [`evidence/options-replay-v2.md`](evidence/options-replay-v1.md)
+- Options replay on observed quotes: [`evidence/options-replay-v3.md`](evidence/options-replay-v1.md)
 - Rule validation on 20 stocks: [ADR-0002](adr/0002-risk-policy-and-strategy-validation.md)
 
 ## Not done

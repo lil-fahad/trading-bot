@@ -93,11 +93,42 @@ def pick_candidates(chain: pd.DataFrame, day: pd.Timestamp) -> pd.DataFrame:
     return frame
 
 
-def label(candidates: pd.DataFrame, entry: pd.DataFrame, exit_: pd.DataFrame, exit_close: pd.Series) -> pd.DataFrame:
-    """Observed net return from buying at the entry ask and selling at the exit bid.
+def neighbour_bids(wanted: pd.DataFrame, chain: pd.DataFrame, *, skip_self: bool = False) -> np.ndarray:
+    """Bid implied by the nearest quoted strikes of the same expiry, or NaN outside them.
 
-    When the archive has no exit quote the option is worth at least its
-    intrinsic value on the observed stock close, so that floor is used and flagged.
+    The archive samples strikes by delta, so a contract can drop out for a day.
+    Option values are log-concave in strike, so the geometric interpolation used
+    here sits at or below the true curve. ``skip_self`` ignores a contract's own
+    quote, which is how the method is checked against known prices.
+    """
+
+    groups = {
+        key: (rows["strike"].to_numpy(), rows["bid"].to_numpy())
+        for key, rows in chain[chain["bid"] > 0].sort_values("strike").groupby(["act_symbol", "expiration", "call_put"], observed=True)
+    }
+    out = np.full(len(wanted), np.nan)
+    for index, row in enumerate(wanted[CONTRACT].itertuples(index=False)):
+        found = groups.get((row.act_symbol, row.expiration, row.call_put))
+        if found is None:
+            continue
+        strikes, bids = found
+        low = np.searchsorted(strikes, row.strike, side="left") - 1
+        high = np.searchsorted(strikes, row.strike, side="right" if skip_self else "left")
+        if low < 0 or high >= len(strikes):
+            continue
+        weight = (row.strike - strikes[low]) / (strikes[high] - strikes[low])
+        out[index] = np.exp((1 - weight) * np.log(bids[low]) + weight * np.log(bids[high]))
+    return out
+
+
+def label(candidates: pd.DataFrame, entry: pd.DataFrame, exit_: pd.DataFrame, exit_close: pd.Series) -> pd.DataFrame:
+    """Net return from buying at the observed ask and selling at the bid.
+
+    ``exit_source`` says where the sale price came from:
+    ``quote`` the contract's own bid; ``neighbours`` interpolated from the same
+    expiry that day; ``intrinsic`` a floor, when the strike lies beyond every
+    quote or the whole symbol has gone; ``untracked`` the archive no longer
+    follows that expiry, which is a calendar fact, so there is no outcome.
     """
 
     columns = [*CONTRACT, "bid", "ask"]
@@ -107,11 +138,22 @@ def label(candidates: pd.DataFrame, entry: pd.DataFrame, exit_: pd.DataFrame, ex
     spread = (out["entry_ask"] - out["entry_bid"]) / ((out["entry_ask"] + out["entry_bid"]) / 2)
     out["filled"] = out["entry_ask"].notna() & (out["entry_bid"] > 0) & (spread <= P.MAX_FILL_SPREAD)
     intrinsic = (out["side"] * (out["act_symbol"].map(exit_close) - out["strike"])).clip(lower=0)
-    out["exit_estimated"] = out["exit_bid"].isna()
-    out["exit_value"] = out["exit_bid"].fillna(intrinsic)
+    nearby = neighbour_bids(out, exit_)
+    tracked = set(zip(exit_["act_symbol"], exit_["expiration"]))
+    symbols = set(exit_["act_symbol"])
+    has_expiry = np.array([key in tracked for key in zip(out["act_symbol"], out["expiration"])], dtype=bool)
+    has_symbol = out["act_symbol"].isin(symbols).to_numpy()
+    out["exit_source"] = np.select(
+        [out["exit_bid"].notna(), ~np.isnan(nearby), has_symbol & ~has_expiry], ["quote", "neighbours", "untracked"], "intrinsic"
+    )
+    out["exit_value"] = np.select(
+        [out["exit_source"] == "quote", out["exit_source"] == "neighbours", out["exit_source"] == "intrinsic"],
+        [out["exit_bid"], np.maximum(nearby, 0), intrinsic], np.nan,
+    )
+    out["exit_check"] = np.where(out["exit_source"] == "quote", neighbour_bids(out, exit_, skip_self=True) / out["exit_bid"], np.nan)
     paid = out["entry_ask"] * P.MULTIPLIER + P.FEE
     received = (out["exit_value"] * P.MULTIPLIER - P.FEE).clip(lower=0)
-    out["net_return"] = received / paid - 1
+    out["net_return"] = np.where(out["exit_value"].isna(), np.nan, received / paid - 1)
     return out
 
 
@@ -178,8 +220,9 @@ def build(plan, load_chain, raw, stock, split_dates: dict[str, list[pd.Timestamp
         labelled = labelled[labelled["filled"]].copy()
         unknown = labelled["net_return"].isna()
         counts["no_outcome"] += int(unknown.sum())
+        for source, number in labelled["exit_source"].value_counts().items():
+            counts[f"exit_{source}"] += int(number)
         labelled = labelled[~unknown]
-        counts["exit_estimated"] += int(labelled["exit_estimated"].sum())
         labelled["date"], labelled["entry_date"], labelled["exit_date"] = day, entry_day, exit_day
         frames.append(labelled)
         if len(frames) % 25 == 0:

@@ -3,13 +3,18 @@
 v1 never produced a result. It assumed a chain for every session, but the
 archive holds Mondays, Wednesdays, and Fridays for most of its history, so v2
 trades on the archive's own observation days instead.
+
+v2 produced results that were wrong: 36% of exits had no quote and were valued
+at intrinsic, usually zero, with weeks of life left. v3 changes only how such
+exits are measured. Rules, models, periods, and limits are the same, but the
+2026 periods had been seen once by then, so they are no longer untouched.
 """
 
 from __future__ import annotations
 
 from datetime import date
 
-RUN_ID = "options-replay-v2"
+RUN_ID = "options-replay-v3"
 
 # Decide on one observation day, buy on the next, and sell on the first one at
 # least HOLD_SESSIONS later. The next purchase is on that same day.

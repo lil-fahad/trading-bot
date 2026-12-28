@@ -143,7 +143,7 @@ def small_account(frame: pd.DataFrame, scores: np.ndarray) -> dict:
                 "bought": str(row.entry_date.date()), "sold": str(row.exit_date.date()), "symbol": row.act_symbol,
                 "type": row.call_put, "strike": float(row.strike), "expiry": str(row.expiration.date()), "contracts": quantity,
                 "ask_paid": float(row.entry_ask), "bid_received": float(row.exit_value),
-                "exit_estimated": bool(row.exit_estimated), "pnl": round(float(pnl), 2),
+                "exit_source": row.exit_source, "pnl": round(float(pnl), 2),
             })
         curve.append(cash)
     values = np.array(curve)
@@ -194,6 +194,14 @@ def run(frame: pd.DataFrame) -> dict:
             side: interval(rows.groupby("date")["net_return"].mean()) for side, rows in part.groupby("call_put")
         }
         report[f"{name}_account"] = small_account(part, scores[champion])
+    check = frame["exit_check"].replace([np.inf, -np.inf], np.nan).dropna()
+    report["exit_method_check"] = {
+        "contracts": len(check), "median_ratio": float(check.median()), "p10": float(check.quantile(0.1)), "p90": float(check.quantile(0.9)),
+    } if len(check) else None
+    quoted = parts["test"][parts["test"]["exit_source"] == "quote"].reset_index(drop=True)
+    report["test_quoted_exits_only"] = {
+        "share": round(len(quoted) / len(parts["test"]), 4), "all_candidates": interval(quoted.groupby("date")["net_return"].mean()),
+    }
     report["big_win_model"] = probability_report(known, parts["test"])
     result = report["test"][champion]
     report["passes"] = bool(result["net"]["low"] is not None and result["net"]["low"] > 0 and result["vs_all"]["low"] > 0)
@@ -226,6 +234,11 @@ def render(report: dict) -> str:
     lines += ["", "## How often contracts gained", "", "| Period | " + " | ".join(next(iter(report["opportunities"].values()))) + " |",
               "| --- " * (1 + len(P.OPPORTUNITY_LEVELS)) + "|"]
     lines += [f"| {name} | " + " | ".join(f"{cell_['share']:.2%}" for cell_ in row.values()) + " |" for name, row in report["opportunities"].items()]
+    quoted = report["test_quoted_exits_only"]
+    lines += ["", f"Test exits with the contract's own quote: {quoted['share']:.1%} of trades; all candidates on those alone: {cell(quoted['all_candidates'])}."]
+    if report["exit_method_check"]:
+        check = report["exit_method_check"]
+        lines.append(f"Neighbour pricing checked on {check['contracts']} known bids: median {check['median_ratio']:.3f} of the true bid, 80% within {check['p10']:.3f} to {check['p90']:.3f}.")
     odds = report["big_win_model"]
     lines += ["", f"Forecasting +100% on test: Brier {odds['brier']:.4f} against {odds['brier_constant']:.4f} for a constant.",
               "Calibration (forecast -> observed): " + ", ".join(f"{row['forecast']:.1%} -> {row['observed']:.1%}" for row in odds["calibration"]), ""]

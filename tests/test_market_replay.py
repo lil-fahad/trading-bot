@@ -9,7 +9,7 @@ pd = pytest.importorskip("pandas")
 pytest.importorskip("sklearn")
 
 from market_replay import protocol as P
-from market_replay.dataset import FEATURES, adjusted_closes, build, clean_chain, label, pick_candidates, schedule, stock_features
+from market_replay.dataset import FEATURES, adjusted_closes, build, clean_chain, label, neighbour_bids, pick_candidates, schedule, stock_features
 from market_replay.experiment import assign_period, cohort_returns, interval, run, small_account
 from sim_portfolio.market import nyse_sessions
 
@@ -44,9 +44,30 @@ def test_labels_buy_the_ask_sell_the_bid_and_flag_estimates():
     exit_ = chain([(*rows[0][:4], 5.0, 5.2, 0, 0)])
     out = label(pick_candidates(chain(rows), DAY), entry, exit_, pd.Series({"AAPL": 105.0, "MSFT": 46.0})).set_index("act_symbol")
     assert out.loc["AAPL", "net_return"] == pytest.approx((500 - 0.65) / (250 + 0.65) - 1)
-    assert not out.loc["AAPL", "exit_estimated"]
-    assert out.loc["MSFT", "exit_value"] == 4.0 and out.loc["MSFT", "exit_estimated"]
+    assert out.loc["AAPL", "exit_source"] == "quote"
+    assert (out.loc["MSFT", "exit_value"], out.loc["MSFT", "exit_source"]) == (4.0, "intrinsic")
     assert not out.loc["NVDA", "filled"]
+
+
+def test_missing_exit_quotes_use_neighbours_or_are_excluded():
+    rows = [("AAPL", "2026-07-01", 100, "Call", 2.0, 2.1, 0.4, 0.3), ("MSFT", "2026-07-01", 50, "Call", 2.0, 2.1, 0.4, 0.3),
+            ("NVDA", "2026-07-01", 100, "Call", 2.0, 2.1, 0.4, 0.3)]
+    exit_ = chain([("AAPL", "2026-07-01", 95, "Call", 4.0, 4.2, 0, 0), ("AAPL", "2026-07-01", 105, "Call", 1.0, 1.1, 0, 0),
+                   ("MSFT", "2026-07-17", 50, "Call", 3.0, 3.1, 0, 0),
+                   ("NVDA", "2026-07-01", 105, "Call", 1.0, 1.1, 0, 0), ("NVDA", "2026-07-01", 110, "Call", 0.5, 0.6, 0, 0)])
+    out = label(pick_candidates(chain(rows), DAY), chain(rows), exit_, pd.Series({"AAPL": 97.0, "MSFT": 52.0, "NVDA": 101.0})).set_index("act_symbol")
+    assert out.loc["AAPL", "exit_source"] == "neighbours" and out.loc["AAPL", "exit_value"] == pytest.approx(2.0)
+    assert out.loc["MSFT", "exit_source"] == "untracked" and np.isnan(out.loc["MSFT", "net_return"])
+    assert (out.loc["NVDA", "exit_source"], out.loc["NVDA", "exit_value"]) == ("intrinsic", 1.0)
+
+
+def test_neighbour_pricing_is_close_to_and_below_the_model_price():
+    from options_desk import black_scholes
+    strikes = np.arange(80, 121, 4.0)
+    quotes = chain([("AAPL", "2026-07-01", k, "Call", black_scholes("call", 100, k, 0.08, 0.35).price, 99, 0, 0) for k in strikes])
+    middle = strikes[1:-1]
+    ratio = neighbour_bids(quotes[quotes["strike"].isin(middle)], quotes, skip_self=True) / quotes[quotes["strike"].isin(middle)]["bid"]
+    assert (ratio <= 1.0001).all() and (ratio > 0.8).all()
 
 
 def test_splits_leave_no_jump():
@@ -139,7 +160,7 @@ def test_whole_experiment_finds_no_edge_in_noise(world):
 def test_account_never_spends_more_than_it_has():
     frame = pd.DataFrame({
         "date": DAY, "act_symbol": list("ABCDE"), "call_put": "Call", "strike": 10.0, "expiration": DAY, "entry_date": DAY, "exit_date": DAY,
-        "entry_ask": [0.5, 0.9, 0.4, 3.0, 0.45], "exit_value": 0.0, "exit_estimated": False, "net_return": -1.0})
+        "entry_ask": [0.5, 0.9, 0.4, 3.0, 0.45], "exit_value": 0.0, "exit_source": "quote", "net_return": -1.0})
     result = small_account(frame, np.array([5, 4, 3, 2, 1.0]))
     assert [trade["symbol"] for trade in result["log"]] == ["A", "B", "C", "E"]
     assert 0 < result["end"] == pytest.approx(500 - 50.65 - 90.65 - 2 * 40.65 - 2 * 45.65, abs=0.01)
