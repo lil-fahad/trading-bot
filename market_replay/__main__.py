@@ -15,6 +15,8 @@ import pandas as pd
 from sim_portfolio.market import nyse_sessions
 
 from .dataset import adjusted_closes, build, schedule, stock_features
+from .costs import bought_return, dollar_volume_rank, spread_return, study
+from .costs import render as render_costs
 from .dataset import FEATURES
 from .experiment import render, run
 from .spreads import EXTRA_FEATURES, build_spreads
@@ -62,6 +64,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--stocks", type=Path, required=True, help="Clone of post-no-preference/stocks")
     parser.add_argument("--work", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--study", choices=["all", "costs"], default="all", help="costs runs only the bid-ask gap study")
     parser.add_argument("--start", type=date.fromisoformat, default=date(2019, 6, 1))
     parser.add_argument("--end", type=date.fromisoformat, default=date(2026, 12, 24))
     args = parser.parse_args(argv)
@@ -96,6 +99,14 @@ def main(argv: list[str] | None = None) -> int:
     frame, counts = build(plan, chains, raw, stock, split_dates, log)
     chains.months.clear()
     spreads, spread_counts = build_spreads(plan, chains, raw, stock, split_dates, log)
+    costs = study({"bought options": (frame, FEATURES, bought_return),
+                   "credit spreads": (spreads, FEATURES + EXTRA_FEATURES, spread_return)}, dollar_volume_rank(adjusted, volume))
+    costs["spread_data_quality"] = dict(spread_counts)
+    (args.output / "costs.json").write_text(json.dumps(costs, indent=2) + "\n", encoding="utf-8")
+    (args.output / "costs.md").write_text(render_costs(costs), encoding="utf-8")
+    print(render_costs(costs))
+    if args.study == "costs":
+        return 0
     training, models = evaluate({"bought options": (frame, FEATURES), "credit spreads": (spreads, FEATURES + EXTRA_FEATURES)})
     training["spread_data_quality"] = dict(spread_counts)
     (args.output / "training.json").write_text(json.dumps(training, indent=2) + "\n", encoding="utf-8")

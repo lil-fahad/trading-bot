@@ -239,3 +239,53 @@ def test_training_never_uses_the_year_it_predicts():
     first, second = (walkforward.predict_years(data, FEATURES, (2022, 2023))[0] for data in (frame, changed))
     pd.testing.assert_series_equal(first["score_ridge"], second["score_ridge"])
     pd.testing.assert_series_equal(first["score_boosted_trees"], second["score_boosted_trees"])
+
+
+def test_cost_levels_match_the_replay_labels_at_full_gap(world):
+    from market_replay import costs
+    from market_replay.spreads import build_spreads
+    sessions, load, close, volume = world
+    plan = schedule(sessions[:200], {day for day in sessions[:200] if day.dayofweek in (0, 2, 4)})
+    stock = stock_features(close, volume)
+    bought, _ = build(plan, load, close, stock, {})
+    sold, _ = build_spreads(plan, load, close, stock, {})
+    for frame, returns in ((bought, costs.bought_return), (sold, costs.spread_return)):
+        quoted = frame[frame["exit_source"] == "quote"]
+        assert len(quoted) > 10
+        np.testing.assert_allclose(returns(quoted, 1.0), quoted["net_return"])
+        assert (returns(quoted, 0.0) >= returns(quoted, 0.5) - 1e-12).all() and (returns(quoted, 0.5) >= returns(quoted, 1.0) - 1e-12).all()
+
+
+def test_liquidity_rank_uses_only_the_past(world):
+    from market_replay.costs import dollar_volume_rank
+    _, _, close, volume = world
+    changed = volume.copy()
+    changed.iloc[500:] *= [100, 1, 1, 1]
+    pd.testing.assert_frame_equal(dollar_volume_rank(close, volume).iloc[:500], dollar_volume_rank(close, changed).iloc[:500])
+
+
+def test_cost_study_reports_both_books(world):
+    from market_replay import costs
+    from market_replay.spreads import EXTRA_FEATURES, build_spreads
+    sessions, load, close, volume = world
+    plan = schedule(sessions, {day for day in sessions if day.dayofweek in (0, 2, 4)})
+    stock = stock_features(close, volume)
+    from market_replay import walkforward
+    original, walkforward.MIN_TRAIN = walkforward.MIN_TRAIN, 100
+    try:
+        bought, _ = build(plan, load, close, stock, {})
+        sold, _ = build_spreads(plan, load, close, stock, {})
+        report = costs.study({"bought options": (bought, FEATURES, costs.bought_return),
+                              "credit spreads": (sold, FEATURES + EXTRA_FEATURES, costs.spread_return)}, costs.dollar_volume_rank(close, volume))
+    finally:
+        walkforward.MIN_TRAIN = original
+    # Options here never decay, so buying them can truly pay; only the rule is checked.
+    for book, rows in report["books"].items():
+        for name, row in rows.items():
+            full = row["full gap"]
+            expected = bool(full["selection"] and full["judge"] and min(full["selection"]["low"], full["judge"]["low"]) > 0)
+            assert (f"{book} / {name}" in report["passes"]) is expected
+            for period in ("selection", "judge"):
+                if full[period]:
+                    assert row["midpoint"][period]["mean"] >= row["half gap"][period]["mean"] >= full[period]["mean"]
+    assert "Full gap" in costs.render(report)

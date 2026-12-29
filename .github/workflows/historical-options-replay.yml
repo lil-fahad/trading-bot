@@ -7,6 +7,10 @@ on:
     branches: ["integration/autonomous-paper-platform"]
     paths: ["market_replay/**", ".github/workflows/historical-options-replay.yml"]
   workflow_dispatch:
+    inputs:
+      study:
+        description: "all or costs"
+        default: all
 
 permissions:
   contents: read
@@ -39,8 +43,8 @@ jobs:
       - name: Replay
         run: |
           python -m market_replay --options "$RUNNER_TEMP/archive/options" --stocks "$RUNNER_TEMP/archive/stocks" \
-            --work "$RUNNER_TEMP/work" --output artifacts/replay
-          cat artifacts/replay/training.md artifacts/replay/replay.md >> "$GITHUB_STEP_SUMMARY"
+            --work "$RUNNER_TEMP/work" --output artifacts/replay --study "${{ inputs.study || 'costs' }}"
+          cat artifacts/replay/*.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: success()
         with:
