@@ -1,0 +1,4 @@
+# Isolated research-only environment. Not installed in the trading runtime.
+chronos-forecasting==2.3.1
+huggingface_hub>=0.36,<1
+torch>=2.6,<3

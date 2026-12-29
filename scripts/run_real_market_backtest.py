@@ -153,7 +153,7 @@ def run_symbol(args, symbol: str, start_date: date, end_date: date, output: Path
 def main() -> int:
     parser = argparse.ArgumentParser(description="Costed real-market walk-forward paper backtest; no live trading.")
     parser.add_argument("--symbols", nargs="+", default=["AAPL", "MSFT", "NVDA", "SPY"])
-    parser.add_argument("--source", choices=["yfinance"], default="yfinance")
+    parser.add_argument("--source", choices=["yfinance", "yahoo_browser"], default="yfinance")
     parser.add_argument("--years", type=int, default=5)
     parser.add_argument("--start-date", type=date.fromisoformat)
     parser.add_argument("--model", choices=["chronos-bolt-tiny", "timesfm-2.5"], default="chronos-bolt-tiny")

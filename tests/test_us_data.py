@@ -123,3 +123,15 @@ def test_yfinance_preserves_split_adjusted_close_and_corporate_actions(monkeypat
     assert rows[1]["close"] == "49"
     assert rows[1]["dividend"] == "1"
     assert rows[1]["split_ratio"] == "2"
+
+
+
+def test_provider_selection_routes_to_explicit_yahoo_browser_without_fallback(monkeypatch):
+    called = []
+    monkeypatch.setattr(
+        "pretrained_forecast.yahoo_browser.fetch_yahoo_browser",
+        lambda symbol, start=None, end=None: called.append((symbol, start, end)) or [{"date": "2026-12-15"}],
+    )
+    rows = fetch_us_daily("SPY", source="yahoo_browser", start=date(2026, 12, 15), end=date(2026, 12, 17))
+    assert rows == [{"date": "2026-12-15"}]
+    assert called == [("SPY", date(2026, 12, 15), date(2026, 12, 17))]

@@ -3,3 +3,8 @@ __pycache__/
 *.pyc
 .pytest_cache/
 .env
+# Local launcher state
+/.app/
+/.data/
+/data/
+/reports/

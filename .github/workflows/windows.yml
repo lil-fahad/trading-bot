@@ -1,0 +1,50 @@
+name: windows
+
+on:
+  push:
+    branches: [main, "integration/autonomous-paper-platform"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install with the shipped script
+        shell: cmd
+        run: call SETUP-WINDOWS.cmd
+      - name: Test with the shipped script
+        shell: cmd
+        run: call TEST.cmd
+      - name: Start is refused without credentials
+        shell: cmd
+        run: |
+          call START.cmd
+          if %ERRORLEVEL% NEQ 78 exit /b 1
+          exit /b 0
+      # CI has no Telegram token. Reaching Telegram and being refused proves the
+      # process, lock, config, and database all start; STOP must end the retries.
+      - name: Bot reaches Telegram and stops on request
+        shell: pwsh
+        run: |
+          "TELEGRAM_BOT_TOKEN=12345678:$('A' * 35)`nTELEGRAM_OWNER_CHAT_ID=111" | Set-Content .env
+          $p = Start-Process cmd -ArgumentList '/c START.cmd > start.log 2>&1' -PassThru
+          for ($i = 0; $i -lt 40; $i++) {
+            Start-Sleep 1
+            if ((Test-Path start.log) -and (Get-Content start.log -Raw) -match 'token is invalid') { break }
+          }
+          if ($p.HasExited) { Get-Content start.log; throw "START.cmd exited early" }
+          cmd /c STOP.cmd
+          if (-not $p.WaitForExit(40000)) { Get-Content start.log; throw "STOP.cmd did not stop the bot" }
+          Get-Content start.log
+          if (-not (Select-String -Path start.log -Pattern 'token is invalid' -Quiet)) { throw "worker never reached Telegram" }
+          if (-not (Select-String -Path start.log -Pattern 'Stop requested' -Quiet)) { throw "bot ended for another reason" }
+          exit 0

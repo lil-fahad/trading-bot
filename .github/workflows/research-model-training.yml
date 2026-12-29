@@ -1,0 +1,68 @@
+name: research-model-training
+
+on:
+  push:
+    branches:
+      - fix/yahoo-corporate-action-date-mapping
+    paths:
+      - "research_models/**"
+      - "requirements-research.txt"
+      - ".github/workflows/research-model-training.yml"
+  workflow_dispatch:
+    inputs:
+      years:
+        description: Historical daily lookback (5-20 years)
+        required: true
+        default: "15"
+        type: string
+      symbols:
+        description: Space-separated US tickers (at least 12)
+        required: true
+        default: "AAPL MSFT NVDA AMZN GOOGL META TSLA AVGO AMD JPM XOM UNH COST WMT NFLX ORCL CRM INTC SPY QQQ IWM DIA TLT GLD"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: research-model-training
+  cancel-in-progress: true
+
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-research.txt
+
+      - name: Install isolated research dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-research.txt
+
+      - name: Train pooled multi-model ensemble on historical US market data
+        env:
+          PYTHONPATH: .
+          YEARS: ${{ inputs.years || '15' }}
+          SYMBOL_TEXT: ${{ inputs.symbols || 'AAPL MSFT NVDA AMZN GOOGL META TSLA AVGO AMD JPM XOM UNH COST WMT NFLX ORCL CRM INTC SPY QQQ IWM DIA TLT GLD' }}
+        run: |
+          set -euo pipefail
+          [[ "$YEARS" =~ ^([5-9]|1[0-9]|20)$ ]]
+          [[ "$SYMBOL_TEXT" =~ ^[A-Z][A-Z0-9.]*([[:space:]]+[A-Z][A-Z0-9.]*)*$ ]]
+          read -r -a SYMBOLS <<< "$SYMBOL_TEXT"
+          python -m research_models.train --years "$YEARS" --symbols "${SYMBOLS[@]}" --horizon 5 --source yfinance --output artifacts/research-model-training
+
+      - name: Upload model bundle, data manifest and untouched-test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: research-model-training-${{ github.run_id }}
+          path: artifacts/research-model-training/
+          if-no-files-found: warn
+          retention-days: 30

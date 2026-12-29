@@ -1,0 +1,42 @@
+name: finance-model-tests
+
+on:
+  push:
+    branches:
+      - fix/yahoo-corporate-action-date-mapping
+    paths:
+      - "pretrained_finance/**"
+      - "tests/test_pretrained_finance.py"
+      - "tests/test_finance_benchmark.py"
+      - "requirements-finance-models.txt"
+      - ".github/workflows/finance-model-tests.yml"
+  pull_request:
+    branches:
+      - feat/yahoo-browser-agent
+    paths:
+      - "pretrained_finance/**"
+      - "tests/test_pretrained_finance.py"
+      - "tests/test_finance_benchmark.py"
+      - "requirements-finance-models.txt"
+      - ".github/workflows/finance-model-tests.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install lightweight test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install pytest
+      - name: Run finance model registry, evaluation, and return-contract tests
+        env:
+          PYTHONPATH: .
+        run: python -m pytest -q tests/test_pretrained_finance.py tests/test_finance_benchmark.py

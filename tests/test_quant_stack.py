@@ -161,3 +161,40 @@ def test_market_history_rejects_non_usd_and_bad_provenance():
             "fixture", datetime.now(timezone.utc), date(2026, 12, 1),
             date(2026, 12, 18), "AAPL", "SAR", True, 1, "c" * 64,
         )
+
+
+
+@pytest.mark.parametrize(
+    ("direction", "expected_return"),
+    [
+        ("long", Decimal("-0.01")),
+        ("long", Decimal("0")),
+        ("short", Decimal("0.01")),
+        ("short", Decimal("0")),
+    ],
+)
+def test_forecast_output_rejects_direction_return_sign_mismatch(direction, expected_return):
+    with pytest.raises(DataQualityError, match="direction"):
+        ForecastOutput("fixture-model", 5, direction, expected_return, Decimal("0.8"))
+
+
+@pytest.mark.parametrize("horizon", [True, 1.5, "5"])
+def test_forecast_output_rejects_non_integer_horizon(horizon):
+    with pytest.raises(DataQualityError, match="horizon"):
+        ForecastOutput("fixture-model", horizon, "long", Decimal("0.02"), Decimal("0.8"))
+
+
+@pytest.mark.parametrize("row_count", [True, 1.5, "2"])
+def test_data_provenance_rejects_non_integer_row_count(row_count):
+    with pytest.raises(DataQualityError, match="row_count"):
+        DataProvenance(
+            provider="fixture",
+            retrieved_at=datetime.now(timezone.utc),
+            requested_start=date(2026, 12, 1),
+            requested_end=date(2026, 12, 18),
+            symbol="AAPL",
+            currency="USD",
+            adjusted=True,
+            row_count=row_count,
+            sha256="d" * 64,
+        )

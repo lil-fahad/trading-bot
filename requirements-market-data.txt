@@ -3,3 +3,6 @@
 # curl-cffi 0.17+ requires a newer certifi than the legacy application lock pins.
 certifi>=2026.10.19
 yfinance==1.9.0
+# Browser mode opens Yahoo Finance with local Chromium; install the binary separately:
+# python -m playwright install chromium
+playwright>=1.50,<2

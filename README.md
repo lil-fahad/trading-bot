@@ -189,6 +189,46 @@ python -m unittest discover -s tests -v
 
 The files in `examples/us_nyse/` are synthetic fixtures, not a market-data download. Price CSV columns: `date`, `close`, and optional `symbol`, `dividend`, and `split_ratio`. `close` must be split-adjusted but not dividend-adjusted; `dividend` is the cash distribution per split-adjusted share on the ex-date; `split_ratio` is recorded as corporate-action provenance and is not applied to quantities again. `date` is an NYSE session date. Signal CSV columns: `symbol`, `as_of`, `horizon`, `direction` (`long`, `short`, or `flat`), and optional `source`. The Arabic Telegram text is available from `read_only_summary_command` only when `enabled=True` and the sender is the owner; the default is off, and the handler ignores every other command.
 
+### Risk limits
+
+Risk limits are optional and off by default. Add them to `replay` or `init`:
+
+```bash
+python -m sim_portfolio replay \
+  --ledger /tmp/sim-portfolio.sqlite --portfolio guarded \
+  --prices examples/us_nyse/prices.csv --signals examples/us_nyse/signals.csv \
+  --stop-loss 0.08 --trailing-stop 0.12 --max-positions 10 \
+  --daily-loss-limit 0.03 --max-drawdown 0.20 --drawdown-cooldown 21
+```
+
+`--target-volatility 0.25` also shrinks positions in volatile names; it needs 21 earlier closes and rejects a trade without them. Stops are seen at a close and filled at the symbol's next close, so a gap can lose more than the limit. A drawdown breach closes everything and blocks entries for the cooldown, or permanently when no cooldown is given. The summary reports `exits_by_reason`.
+
+## Strategy validation
+
+`strategy_lab` runs trend, moving-average, and pullback rules through the same costed engine, then tests whether the result beats luck. It reads local CSV files with `date,close,symbol`, and every symbol must cover the same sessions.
+
+```bash
+python -m strategy_lab validate --prices data/AAPL.csv data/MSFT.csv --output artifacts/validation
+python -m strategy_lab signals --prices data/AAPL.csv data/MSFT.csv \
+  --strategy rule:trend:h21 --output signals.csv   # input for: python -m sim_portfolio record
+```
+
+The bundled rules were **rejected** on 20 US large caps from 1990 to 2022. See [ADR-0002](docs/adr/0002-risk-policy-and-strategy-validation.md). Use `--extra-trials` to count other configurations already tried on the same data. This is research tooling, not a recommendation to trade.
+
+## Options desk (paper)
+
+The bot trades SPY and SPX paper contracts by itself after `/optionson`. `options_desk` sizes each trade so the whole premium is at most 1% of equity, blocks entries after a 3% daily loss, three straight losses, or four trades, and closes everything at a 15% drawdown until the owner restarts it. With `ALPACA_API_KEY_ID` and `ALPACA_API_SECRET_KEY` it buys at the quoted ask and sells at the quoted bid from Alpaca, plus fees. The free `indicative` feed is approximate; set `ALPACA_OPTIONS_FEED=opra` with a paid plan for market quotes. Without keys premiums are modelled. A quoted position waits for a quote rather than falling back to a model. No order is ever sent. With a USD 100,000 paper account the 1% rule often leaves SPX too large to trade.
+
+`bridge_overlay/` holds the maintained versions of modules that also exist in the source archive. Edit them there.
+
+## Historical options replay
+
+`market_replay` rebuilds past sessions from observed bid and ask quotes for about 1,500 symbols and tests rules and trained models on them. Latest result: **no ranking was profitable in 2026** ([evidence](docs/evidence/options-replay-v3.md)). It runs in the `historical-options-replay` workflow, or locally with `REPLAY.cmd` (about 15 GB of disk).
+
+## Windows
+
+Install Python 3.12, then run `SETUP-WINDOWS.cmd`, fill in `.env`, and run `TEST.cmd` and `START.cmd`. `STOP.cmd` stops the bot. `REPLAY.cmd`, `BACKTEST.cmd`, `TRAIN.cmd`, and `REPORT.cmd` run the research tools.
+
 ## Checks
 
 ```bash
@@ -373,3 +413,53 @@ python -m nvidia_portfolio \
 The CSV must contain `date`, `close`, and `symbol` columns and must use the project's validated NYSE session dates and split-adjusted, dividend-unadjusted closes. Supply enough complete rows for every ticker. No sample or synthetic prices are substituted when data is missing.
 
 This feature is a portfolio-allocation research tool, not a price predictor. It does not claim alpha; assess the returned allocation with the supplied benchmark/backtest output and independent out-of-sample testing before relying on it.
+
+
+## Yahoo Finance browser collector (free, local Chromium)
+
+The optional `yahoo_browser` source opens the public Yahoo Finance history page in a local Chromium browser, then reads Yahoo's chart response in that same browser session. Numeric prices are parsed deterministically from the response; an AI model is not asked to infer numbers from screenshots.
+
+Install the optional market-data dependencies and browser binary:
+
+```bash
+python -m pip install -r requirements-market-data.txt
+python -m playwright install chromium
+```
+
+Run the existing costed walk-forward paper backtest with browser collection:
+
+```bash
+python scripts/run_real_market_backtest.py --symbols SPY AAPL MSFT NVDA --source yahoo_browser --years 5
+```
+
+The browser collector is an explicit provider selection: it never silently switches to another source. It validates ticker, USD currency, dates, positive finite closes, volume, dividends and split events. The existing backtest still rejects missing NYSE sessions before replay. Yahoo may throttle or block automated access; the collector reports a failure instead of fabricating or filling missing prices. Use only in compliance with Yahoo Finance's terms and applicable data rights. This is historical research/paper testing only; it does not connect to a broker or place orders.
+
+## HGraph forecast candidate pipeline (optional)
+
+The `hgraph_signals` package provides an optional HGraph 0.8 graph for turning forecast return and confidence streams into **BUY/SELL candidates**. It is a research/validation component, not a broker or order-execution path.
+
+Install its isolated extra with:
+
+```bash
+pip install -r requirements-hgraph.txt
+python -m pytest tests/test_hgraph_signals.py
+```
+
+The graph emits a candidate only when the absolute expected return meets `min_abs_return` and confidence meets `min_confidence`. Invalid/non-finite values, out-of-range confidence, and sub-threshold forecasts fail closed. Both forecast and confidence must tick in the same HGraph evaluation cycle; a missing tick never reuses the previous cycle's value. Short candidates can be disabled with `allow_short=False`. Thresholds are fixed at graph-wiring time. The optional dependency is installed in CI for behavioral tests but is deliberately excluded from the production Telegram Docker image; no existing bot process, Telegram command, paper ledger, or live execution setting is changed.
+
+To apply the gate to the existing walk-forward paper forecaster, wrap it before passing it to the paper simulator:
+
+```python
+from hgraph_signals import HGraphGatedForecaster
+from sim_portfolio import PretrainedForecastForecaster, SimulatedPortfolio
+
+base = PretrainedForecastForecaster(
+    model="chronos-bolt-tiny", horizon=5, enabled=True, allow_download=False
+)
+gated = HGraphGatedForecaster(
+    base, min_abs_return=0.01, min_confidence=0.70, allow_short=False
+)
+# Pass the gated wrapper in place of base to SimulatedPortfolio.replay(...).
+```
+
+The wrapper is opt-in and paper-replay only. It returns no signal when confidence/return is missing, a gate fails, or the model direction disagrees with the gated direction. Short candidates are disabled by default. The wrapper currently evaluates one forecast tick per call; use it for controlled research runs and measure replay overhead before large universes.

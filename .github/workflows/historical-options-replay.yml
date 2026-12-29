@@ -1,0 +1,52 @@
+name: historical-options-replay
+
+# Replays the US options market on observed end-of-day quotes. Paper research only.
+# The archive is cloned per run and is not republished: only results are uploaded.
+on:
+  push:
+    branches: ["integration/autonomous-paper-platform"]
+    paths: ["market_replay/**", ".github/workflows/historical-options-replay.yml"]
+  workflow_dispatch:
+    inputs:
+      study:
+        description: "all, costs, or liquid"
+        default: all
+
+permissions:
+  contents: read
+
+concurrency:
+  group: options-replay-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -q -r requirements-sim.txt -r requirements-replay.txt pytest
+      - name: Test the replay engine
+        run: python -m pytest -q --noconftest tests/test_market_replay.py
+      - name: Clone the public archives
+        run: |
+          curl -sSfL https://github.com/dolthub/dolt/releases/latest/download/dolt-linux-amd64.tar.gz | tar xz -C /tmp
+          echo /tmp/dolt-linux-amd64/bin >> "$GITHUB_PATH"
+          mkdir -p "$RUNNER_TEMP/archive" && cd "$RUNNER_TEMP/archive"
+          for name in stocks options; do
+            /tmp/dolt-linux-amd64/bin/dolt clone --depth 1 "post-no-preference/$name" > "$name.log" 2>&1 || { tail -c 500 "$name.log"; exit 1; }
+          done
+          (cd options && dolt=/tmp/dolt-linux-amd64/bin/dolt && $dolt log -n 1 | head -4)
+      - name: Replay
+        run: |
+          python -m market_replay --options "$RUNNER_TEMP/archive/options" --stocks "$RUNNER_TEMP/archive/stocks" \
+            --work "$RUNNER_TEMP/work" --output artifacts/replay --study "${{ inputs.study || 'liquid' }}"
+          cat artifacts/replay/*.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: options-replay
+          path: artifacts/replay

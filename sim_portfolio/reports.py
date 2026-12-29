@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+from collections import Counter
 from datetime import date
 from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
@@ -37,6 +38,7 @@ def build_summary(
     rejected_trades: int,
     pending_signals: int,
     signal_hits: list[tuple[int, bool | None]],
+    exit_reasons: list[str] | None = None,
 ) -> dict:
     """Assemble the summary dict from already loaded ledger rows."""
 
@@ -85,6 +87,7 @@ def build_summary(
         "open_trades": open_trades,
         "rejected_trades": rejected_trades,
         "pending_signals": pending_signals,
+        "exits_by_reason": dict(sorted(Counter(exit_reasons or []).items())),
         "signal_hit_rate_by_horizon": hit_payload,
     }
 
@@ -163,6 +166,7 @@ def export_csv(
     trade_fields = [
         "signal_id", "symbol", "side", "qty", "entry_date", "entry_close", "entry_fill",
         "entry_fee", "exit_date", "exit_close", "exit_fill", "exit_fee", "pnl", "status",
+        "exit_reason",
     ]
     with trades_path.open("w", encoding="utf-8", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=trade_fields)

@@ -30,6 +30,9 @@ def pytest_configure(config):
             dest / "pretrained_forecast",
             dirs_exist_ok=True,
         )
+        for path in (ROOT / "bridge_overlay").iterdir():
+            if path.is_file():
+                shutil.copy(path, dest / "telegram_bridge" / path.name)
         source = str(dest)
     if source not in sys.path:
         sys.path.insert(0, source)

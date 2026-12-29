@@ -8,6 +8,20 @@ from ..contracts import MarketHistory, QuantRunRequest
 from ..errors import OptionalDependencyError
 
 
+class _RequestHorizonForecaster:
+    """Bind request-specific forecast horizons without mutating shared adapters."""
+
+    def __init__(self, forecaster, horizon: int) -> None:
+        self.forecaster = forecaster
+        self.horizon = horizon
+
+    def forecast(self, symbol, price_bars):
+        explicit = getattr(self.forecaster, "forecast_with_horizon", None)
+        if callable(explicit):
+            return explicit(symbol, price_bars, self.horizon)
+        return self.forecaster.forecast(symbol, price_bars)
+
+
 class SimPortfolioPaperAdapter:
     def __init__(self, ledger_dir: str | Path = "data/quant-ledgers", config=None) -> None:
         self.ledger_dir = Path(ledger_dir)
@@ -38,11 +52,12 @@ class SimPortfolioPaperAdapter:
             fraction=Decimal("0.10"),
             max_gross_fraction=Decimal("1"),
         )
+        replay_forecaster = _RequestHorizonForecaster(forecaster, request.horizon)
         summary = SimulatedPortfolio.replay(
             ledger_path,
             portfolio_id,
             bars,
-            forecaster,
+            replay_forecaster,
             config=config,
             name=f"Quant paper {request.symbol}",
             replace=True,
