@@ -30,7 +30,8 @@ Updated 2026-12-28. Integration branch: `integration/autonomous-paper-platform`.
 
 ## Not done
 
-- Sahm login and any Sahm option history: needs the owner's session.
+- Sahm data: stopped. Its service agreement bars robots and use in automated trading without written approval (read 2026-12-29). A request letter is with the owner.
+- Alpaca quotes are coded and tested against sample responses only; no live keys have been used yet, and SPX coverage is unconfirmed.
 - Freefall integration, GPU work, and foundation-model comparison on the options data: need the Windows computer.
 - Intraday option history: no free source was found. The replay is end of day.
 - `/scan`, `/market`, `/train`, `/logs` Telegram commands.

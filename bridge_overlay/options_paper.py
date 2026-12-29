@@ -2,13 +2,15 @@
 
 The rest of ``telegram_bridge`` ships inside the checksummed source archive.
 The Dockerfile, the session workflow, and the tests copy this file over the
-archived one, so edit it here. Paper only: no broker and no real option quotes.
+archived one, so edit it here. Paper only: no orders. With Alpaca data keys the
+desk trades on quoted bids and asks; without them premiums are modelled.
 """
 from __future__ import annotations
 
 import asyncio
 import json
 import math
+import os
 import re
 import statistics
 import sqlite3
@@ -24,6 +26,7 @@ from options_desk.manager import (
 )
 from options_desk.pricing import ExecutionModel, black_scholes
 
+from .alpaca_data import AlpacaData, AlpacaDataError
 from .nyse import NY, is_regular_session, next_session, session_close_at
 
 SYMBOLS = ("SPY", "SPX")
@@ -189,6 +192,48 @@ class KeylessUnderlyingFeed:
         await self.client.aclose()
 
 
+class AlpacaFeed(KeylessUnderlyingFeed):
+    """SPY's intraday price and all option quotes from Alpaca; daily history as before.
+
+    SPX has no index feed on Alpaca's stock API, so its level stays with the
+    keyless source.
+    """
+    def __init__(self, quotes: AlpacaData, client: httpx.AsyncClient | None = None):
+        super().__init__(client)
+        self.option_quotes = quotes
+
+    async def snapshot(self, symbol: str) -> dict:
+        snapshot = await super().snapshot(symbol)
+        if symbol != "SPY":
+            return snapshot
+        now = datetime.fromtimestamp(time.time(), NY)
+        close_at = session_close_at(now.date())
+        if close_at is None:
+            return snapshot
+        opened = now.replace(hour=9, minute=30, second=0, microsecond=0)
+        try:
+            bars = [bar for bar in await self.option_quotes.bars(symbol, opened) if bar[0] < close_at.timestamp()]
+        except AlpacaDataError:
+            return snapshot
+        if len(bars) < 14:
+            return snapshot
+        fresh = now.timestamp() - bars[-1][0] <= 20 * 60
+        return {**snapshot, "spot": bars[-1][1], "closes_5m": [close for _, close in bars], "timestamp": bars[-1][0],
+                "market_open": is_regular_session(now) and fresh, "price_source": "Alpaca IEX"}
+
+    async def close(self):
+        await self.option_quotes.close()
+        await super().close()
+
+
+def feed_from_config(config):
+    """Alpaca when its keys are set. Half a pair is an error, not a silent fallback."""
+    key, secret = getattr(config, "alpaca_key_id", ""), getattr(config, "alpaca_secret_key", "")
+    if not key and not secret:
+        return KeylessUnderlyingFeed()
+    return AlpacaFeed(AlpacaData(key, secret, os.environ.get("ALPACA_OPTIONS_FEED", "").strip().lower() or "indicative"))
+
+
 def _ema(values: list[float], span: int) -> float:
     alpha = 2.0 / (span + 1)
     value = values[0]
@@ -287,7 +332,10 @@ def _select_contract(symbol: str, kind: str, spot: float, expiry: str, iv: float
 class OptionsPaperEngine:
     def __init__(self, bridge, feed=None, model_ensemble=None):
         self.bridge, self.config, self.store = bridge, bridge.config, bridge.store
-        self.feed = feed or KeylessUnderlyingFeed()
+        self.feed = feed or feed_from_config(self.config)
+        # None means modelled premiums. A position keeps the source it was opened on.
+        self.quotes = getattr(self.feed, "option_quotes", None)
+        self._previews: dict[tuple, tuple[float, float]] = {}
         self.model_ensemble = model_ensemble
         self.lock = asyncio.Lock()
         self.last_error = None
@@ -295,6 +343,8 @@ class OptionsPaperEngine:
         with self.store.transaction() as db:
             db.execute("""CREATE TABLE IF NOT EXISTS option_position_peaks (
                 position_id TEXT PRIMARY KEY, best_bid REAL NOT NULL)""")
+            db.execute("""CREATE TABLE IF NOT EXISTS option_position_sources (
+                position_id TEXT PRIMARY KEY, source TEXT NOT NULL)""")
 
     @property
     def owner_chat_id(self) -> int:
@@ -349,9 +399,35 @@ class OptionsPaperEngine:
                 "risk_per_trade": LIMITS.risk_per_trade, "daily_loss_limit": LIMITS.daily_loss,
                 "drawdown_limit": LIMITS.max_drawdown}
 
+    def source(self) -> str:
+        return f"alpaca:{self.quotes.feed}" if self.quotes else "model"
+
+    def _source_of(self, position_id: str) -> str:
+        with self.store.lock:
+            row = self.store.db.execute("SELECT source FROM option_position_sources WHERE position_id=?", (position_id,)).fetchone()
+        return row["source"] if row else "model"
+
+    async def _price_entry(self, symbol: str, kind: str, spot: float, expiry: str, iv: float, now: datetime) -> dict | None:
+        """Best contract with the bid and ask to trade on, or None when nothing is quoted."""
+        if self.quotes is None:
+            contract = _select_contract(symbol, kind, spot, expiry, iv, now)
+            return {**contract, "ask": EXECUTION.buy(contract["premium"]), "bid": EXECUTION.sell(contract["premium"])}
+        rows = await self.quotes.chain(symbol, kind, expiry, spot * 0.95, spot * 1.05, datetime.fromtimestamp(time.time(), NY))
+        years, best = _time_to_expiry(expiry, now), None
+        for row in rows:
+            if row.bid <= 0:
+                continue
+            used_iv = row.iv or iv
+            delta = row.delta if row.delta is not None else _bs(kind, spot, row.strike, years, used_iv)[1]
+            if best is None or abs(abs(delta) - 0.35) < abs(abs(best["delta"]) - 0.35):
+                best = {"strike": row.strike, "delta": delta, "iv": used_iv, "ask": row.ask, "bid": row.bid,
+                        "style": "european" if symbol == "SPX" else "american",
+                        "settlement": "cash" if symbol == "SPX" else "shares"}
+        return best
+
     def status(self) -> dict:
         return {"running": self.running(), "paper_only": True, "symbols": list(SYMBOLS),
-                "interval_seconds": INTERVAL_SECONDS, "positions": self.positions(), "pnl": self.pnl(), "risk": self.risk_status(),
+                "interval_seconds": INTERVAL_SECONDS, "positions": self.positions(), "pnl": self.pnl(), "risk": self.risk_status(), "quote_source": self.source(),
                 "last_error": self.last_error}
 
     def model_status(self) -> dict:
@@ -450,6 +526,7 @@ class OptionsPaperEngine:
                 exit_premium=?,exit_spot=?,exit_time=?,exit_reason=?,pnl=? WHERE id=? AND status='open'""",
                        (bid, spot, time.time(), bid, spot, time.time(), reason, pnl, pos["id"]))
             db.execute("DELETE FROM option_position_peaks WHERE position_id=?", (pos["id"],))
+            db.execute("DELETE FROM option_position_sources WHERE position_id=?", (pos["id"],))
         return {"action": "closed", "position": self.position_by_id(pos["id"])}
 
     def _open_position(self, symbol: str) -> dict | None:
@@ -481,6 +558,15 @@ class OptionsPaperEngine:
         priced = theoretical_option(symbol, pos["option_type"], float(snapshot["spot"]), float(pos["strike"]),
                                     _time_to_expiry(pos["expiry"], now), iv)
         bid = EXECUTION.sell(priced["premium"])
+        if self._source_of(pos["id"]) != "model":
+            # Never swap in a modelled price for a quoted position: wait for a quote instead.
+            row = await self.quotes.quote(symbol, pos["option_type"], float(pos["strike"]), pos["expiry"],
+                                          datetime.fromtimestamp(time.time(), NY)) if self.quotes else None
+            if row is None:
+                self.last_error = f"{symbol} position has no fresh quote; its exits are waiting."
+                return {"action": "awaiting_quote", "position": pos}
+            bid, iv = row.bid, row.iv or iv
+            priced["delta"] = row.delta if row.delta is not None else priced["delta"]
         with self.store.lock:
             row = self.store.db.execute(
                 "SELECT best_bid FROM option_position_peaks WHERE position_id=?", (pos["id"],)).fetchone()
@@ -546,10 +632,12 @@ class OptionsPaperEngine:
             return {"action": "hold", "symbol": symbol, "reason": blocked}
         iv = _implied_volatility(snapshot)
         expiry = _expiry(strength, now)
-        contract = _select_contract(symbol, kind, float(snapshot["spot"]), expiry, iv, now)
-        if EXECUTION.spread_fraction(contract["premium"]) > LIMITS.max_spread_fraction:
+        contract = await self._price_entry(symbol, kind, float(snapshot["spot"]), expiry, iv, now)
+        if contract is None:
+            return {"action": "hold", "symbol": symbol, "reason": "no fresh option quote for this expiry"}
+        ask, bid, iv = contract["ask"], contract["bid"], contract["iv"]
+        if (ask - bid) / ask > LIMITS.max_spread_fraction:
             return {"action": "hold", "symbol": symbol, "reason": "spread is too wide for this premium"}
-        ask, bid = EXECUTION.buy(contract["premium"]), EXECUTION.sell(contract["premium"])
         contracts = size_contracts(LIMITS, state.equity, state.open_risk, self._cost_per_contract(ask))
         if contracts < 1:
             return {"action": "hold", "symbol": symbol, "reason": "paper risk budget cannot buy one contract"}
@@ -562,9 +650,10 @@ class OptionsPaperEngine:
                 (pid, symbol, kind, contract["strike"], expiry, contracts, MULTIPLIER, ask,
                  snapshot["spot"], time.time(), strength, contract["delta"], iv, contract["settlement"],
                  contract["style"], bid, snapshot["spot"], time.time()))
+            db.execute("INSERT INTO option_position_sources VALUES (?,?)", (pid, self.source()))
         with self.store.lock:
             position = dict(self.store.db.execute("SELECT * FROM option_positions WHERE id=?", (pid,)).fetchone())
-        await self._notify(f"Options PAPER opened: {symbol} {kind.upper()} {contract['strike']:g} exp {expiry} | theoretical ask {ask:.2f} | x{contracts}", pid + ":open")
+        await self._notify(f"Options PAPER opened: {symbol} {kind.upper()} {contract['strike']:g} exp {expiry} | ask {ask:.2f} ({self.source()}) | x{contracts}", pid + ":open")
         return {"action": "opened", "position": position}
 
     def position_by_id(self, position_id: str) -> dict | None:
@@ -579,7 +668,7 @@ class OptionsPaperEngine:
         return row is not None
 
     async def quote_paper_contract(self, symbol: str, option_type: str) -> dict:
-        """Price one theoretical contract. This does not insert a position."""
+        """Price one contract on the desk's source. This does not insert a position."""
         symbol = str(symbol or "").upper()
         option_type = str(option_type or "").lower()
         if symbol not in SYMBOLS or option_type not in {"call", "put"}:
@@ -589,8 +678,11 @@ class OptionsPaperEngine:
         iv = _implied_volatility(snapshot)
         now = datetime.fromtimestamp(snapshot.get("timestamp", time.time()), NY)
         expiry = _expiry(max(strength, 0.5), now)
-        contract = _select_contract(symbol, option_type, float(snapshot["spot"]), expiry, iv, now)
-        ask = EXECUTION.buy(float(contract["premium"]))
+        contract = await self._price_entry(symbol, option_type, float(snapshot["spot"]), expiry, iv, now)
+        if contract is None:
+            raise OptionsPaperError("لا يوجد سعر حديث لعقد مناسب من مصدر البيانات الآن.")
+        ask, iv = float(contract["ask"]), float(contract["iv"])
+        self._previews = {(symbol, option_type, float(contract["strike"]), expiry): (float(contract["bid"]), time.time())}
         # The owner chooses the moment, so the session-timing rule is not applied here.
         state = self._desk_state()
         contracts = size_contracts(LIMITS, state.equity, state.open_risk, self._cost_per_contract(ask))
@@ -611,6 +703,7 @@ class OptionsPaperEngine:
             "spot": float(snapshot["spot"]),
             "contracts": contracts,
             "multiplier": MULTIPLIER,
+            "quote_source": self.source(),
             "style": contract["style"],
             "settlement": contract["settlement"],
             "signal": kind,
@@ -664,10 +757,13 @@ class OptionsPaperEngine:
             blocked = "size exceeds the current risk budget"
         if blocked:
             raise OptionsPaperError(f"أوقفت إدارة المخاطر هذه الصفقة الورقية: {blocked}.")
+        preview = self._previews.get((symbol, option_type, strike, expiry))
+        if self.quotes is not None and (preview is None or time.time() - preview[1] > 15 * 60):
+            raise OptionsPaperError("انتهت صلاحية السعر. اطلب معاينة جديدة.")
         mid = (premium - EXECUTION.min_half_spread
                if premium <= EXECUTION.min_half_spread * (1 + 1 / EXECUTION.half_spread_fraction)
                else premium / (1 + EXECUTION.half_spread_fraction))
-        bid = EXECUTION.sell(max(mid, 0.0))
+        bid = preview[0] if self.quotes is not None else EXECUTION.sell(max(mid, 0.0))
         with self.store.transaction() as db:
             db.execute("""INSERT INTO option_positions
                 (id,symbol,option_type,strike,expiry,contracts,multiplier,entry_premium,entry_spot,entry_time,
@@ -675,6 +771,7 @@ class OptionsPaperEngine:
                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'open',?,?,?)""",
                 (proposal_id, symbol, option_type, strike, expiry, contracts, MULTIPLIER, premium, spot,
                  time.time(), strength, delta, iv, proposal["settlement"], proposal["style"], bid, spot, time.time()))
+            db.execute("INSERT INTO option_position_sources VALUES (?,?)", (proposal_id, self.source()))
         opened = self.position_by_id(proposal_id)
         if not opened:
             raise OptionsPaperError("تعذر حفظ الصفقة الورقية.")
@@ -699,7 +796,7 @@ class OptionsPaperEngine:
                     results.append(await self._process_symbol(symbol, slot))
                 except Exception as exc:
                     # One symbol's feed failure must not leave the other unmanaged.
-                    detail = str(exc)[:160] if isinstance(exc, OptionsPaperError) else exc.__class__.__name__
+                    detail = str(exc)[:160] if isinstance(exc, (OptionsPaperError, AlpacaDataError)) else exc.__class__.__name__
                     self.last_error = f"{symbol}: {detail}"
                     results.append({"action": "error", "symbol": symbol, "reason": detail})
             await self._check_drawdown()

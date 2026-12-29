@@ -217,7 +217,7 @@ The bundled rules were **rejected** on 20 US large caps from 1990 to 2022. See [
 
 ## Options desk (paper)
 
-The bot trades SPY and SPX paper contracts by itself after `/optionson`. `options_desk` sizes each trade so the whole premium is at most 1% of equity, blocks entries after a 3% daily loss, three straight losses, or four trades, and closes everything at a 15% drawdown until the owner restarts it. Fills use an assumed bid and ask plus fees; premiums are still modelled, not live option quotes. With a USD 100,000 paper account the 1% rule often leaves SPX too large to trade.
+The bot trades SPY and SPX paper contracts by itself after `/optionson`. `options_desk` sizes each trade so the whole premium is at most 1% of equity, blocks entries after a 3% daily loss, three straight losses, or four trades, and closes everything at a 15% drawdown until the owner restarts it. With `ALPACA_API_KEY_ID` and `ALPACA_API_SECRET_KEY` it buys at the quoted ask and sells at the quoted bid from Alpaca, plus fees. The free `indicative` feed is approximate; set `ALPACA_OPTIONS_FEED=opra` with a paid plan for market quotes. Without keys premiums are modelled. A quoted position waits for a quote rather than falling back to a model. No order is ever sent. With a USD 100,000 paper account the 1% rule often leaves SPX too large to trade.
 
 `bridge_overlay/` holds the maintained versions of modules that also exist in the source archive. Edit them there.
 

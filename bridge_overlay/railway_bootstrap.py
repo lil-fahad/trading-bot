@@ -66,6 +66,13 @@ def ensure_config_from_env(path: Path, env: Mapping[str, str] | None = None) -> 
     except ValueError as exc:
         raise ValueError("PORT must be an integer.") from exc
 
+    alpaca_key = str(env.get("ALPACA_API_KEY_ID", "")).strip()
+    alpaca_secret = str(env.get("ALPACA_API_SECRET_KEY", "")).strip()
+    if bool(alpaca_key) != bool(alpaca_secret):
+        raise ValueError("Set both ALPACA_API_KEY_ID and ALPACA_API_SECRET_KEY, or neither.")
+    if str(env.get("ALPACA_OPTIONS_FEED", "")).strip().lower() not in {"", "indicative", "opra"}:
+        raise ValueError("ALPACA_OPTIONS_FEED must be indicative or opra.")
+
     raw = {
         "bot_token": token,
         "allowed_chat_ids": [owner],
@@ -86,8 +93,9 @@ def ensure_config_from_env(path: Path, env: Mapping[str, str] | None = None) -> 
         "trading_mode": "paper",  # US paper and signals only. Live orders are disabled.
         "trading_chat_id": 0,
         "trading_account_id": "",
-        "alpaca_key_id": "",
-        "alpaca_secret_key": "",
+        # Market data for the paper options desk only; trading_enabled stays false.
+        "alpaca_key_id": alpaca_key,
+        "alpaca_secret_key": alpaca_secret,
         "max_order_usd": "500",
         "daily_buy_limit_usd": "1000",
         "max_open_orders": 5,

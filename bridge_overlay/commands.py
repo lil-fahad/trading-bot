@@ -194,6 +194,10 @@ async def trade_command(bridge, job) -> str:
     return "\n".join(lines + (["لا توجد أوامر محفوظة."] if not results["orders"] else ["للتفاصيل: /order ثم الرمز."]))
 
 
+SOURCE_NAMES = {"model": "نظري (لا توجد مفاتيح Alpaca)", "alpaca:indicative": "Alpaca المجاني — أسعار تقريبية",
+                "alpaca:opra": "Alpaca OPRA — أسعار السوق"}
+
+
 def risk_text(risk: dict, pnl: dict) -> str:
     return "\n".join([
         "مخاطر مكتب العقود (Paper)",
@@ -232,6 +236,7 @@ async def options_command(bridge, job) -> str:
         result = engine.status()
         return ("Options PAPER: " + ("يعمل" if result["running"] else "متوقف") +
                 f"\nSPY + SPX | كل {result['interval_seconds']} ثانية" +
+                "\nمصدر أسعار العقود: " + SOURCE_NAMES.get(result.get("quote_source"), "—") +
                 f"\nالمراكز: {len(result['positions'])} | Paper equity: {result['pnl']['paper_equity']:.2f} USD" +
                 (f"\nآخر خطأ: {result['last_error']}" if result.get("last_error") else ""))
     if verb == "optionsmodels":
