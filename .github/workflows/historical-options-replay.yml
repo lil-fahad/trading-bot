@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       study:
-        description: "all or costs"
+        description: "all, costs, or liquid"
         default: all
 
 permissions:
@@ -43,7 +43,7 @@ jobs:
       - name: Replay
         run: |
           python -m market_replay --options "$RUNNER_TEMP/archive/options" --stocks "$RUNNER_TEMP/archive/stocks" \
-            --work "$RUNNER_TEMP/work" --output artifacts/replay --study "${{ inputs.study || 'costs' }}"
+            --work "$RUNNER_TEMP/work" --output artifacts/replay --study "${{ inputs.study || 'liquid' }}"
           cat artifacts/replay/*.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: success()

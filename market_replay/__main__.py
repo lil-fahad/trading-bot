@@ -19,6 +19,7 @@ from .costs import bought_return, dollar_volume_rank, spread_return, study
 from .costs import render as render_costs
 from .dataset import FEATURES
 from .experiment import render, run
+from .liquid import build_liquid, study_liquid
 from .spreads import EXTRA_FEATURES, build_spreads
 from .walkforward import evaluate
 from .walkforward import render as render_training
@@ -64,7 +65,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--stocks", type=Path, required=True, help="Clone of post-no-preference/stocks")
     parser.add_argument("--work", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--study", choices=["all", "costs"], default="all", help="costs runs only the bid-ask gap study")
+    parser.add_argument("--study", choices=["all", "costs", "liquid"], default="all", help="Run one study instead of everything")
     parser.add_argument("--start", type=date.fromisoformat, default=date(2019, 6, 1))
     parser.add_argument("--end", type=date.fromisoformat, default=date(2026, 12, 24))
     args = parser.parse_args(argv)
@@ -96,6 +97,21 @@ def main(argv: list[str] | None = None) -> int:
     log(f"stock table {raw.shape}")
     split_dates = splits.groupby("act_symbol")["ex_date"].apply(list).to_dict()
     stock = stock_features(adjusted, volume)
+    if args.study in {"all", "liquid"}:
+        ranks = dollar_volume_rank(adjusted, volume)
+        books, liquid_counts = build_liquid(plan, chains, raw, stock, ranks, split_dates, log)
+        liquid = study_liquid(books)
+        liquid["counts"] = dict(liquid_counts)
+        (args.output / "liquid.json").write_text(json.dumps(liquid, indent=2) + "\n", encoding="utf-8")
+        (args.output / "liquid.md").write_text(render_costs(liquid), encoding="utf-8")
+        print(render_costs(liquid))
+        print("LIQUID_COUNTS", json.dumps(liquid["counts"]))
+        print("LIQUID_QUOTED_ONLY", json.dumps(liquid["quoted_only"]))
+        print("LIQUID_NAMES", books["bought options"].groupby(books["bought options"]["date"].dt.year)["act_symbol"].nunique().to_dict(),
+              books["bought options"]["act_symbol"].value_counts().head(25).to_dict())
+        if args.study == "liquid":
+            return 0
+        chains.months.clear()
     frame, counts = build(plan, chains, raw, stock, split_dates, log)
     chains.months.clear()
     spreads, spread_counts = build_spreads(plan, chains, raw, stock, split_dates, log)

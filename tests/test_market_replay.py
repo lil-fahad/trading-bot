@@ -289,3 +289,33 @@ def test_cost_study_reports_both_books(world):
                 if full[period]:
                     assert row["midpoint"][period]["mean"] >= row["half gap"][period]["mean"] >= full[period]["mean"]
     assert "Full gap" in costs.render(report)
+
+
+def test_closing_quotes_are_never_better_than_the_market():
+    from market_replay.liquid import closing_quotes
+    exit_ = chain([("SPY", "2026-07-01", 95, "Call", 6.0, 6.1, 0, 0), ("SPY", "2026-07-01", 100, "Call", 2.0, 2.1, 0, 0)])
+    legs = chain([("SPY", "2026-07-01", 100, "Call", 0, 0, 0, 0), ("SPY", "2026-07-01", 97.5, "Call", 0, 0, 0, 0),
+                  ("SPY", "2026-07-01", 90, "Call", 0, 0, 0, 0), ("SPY", "2026-07-17", 95, "Call", 0, 0, 0, 0)])
+    out = closing_quotes(legs, exit_, pd.Series({"SPY": 101.0}))
+    assert out["quoted"].tolist() == [True, False, False, False]
+    assert out.loc[1, "bid"] == pytest.approx(12 ** 0.5) and out.loc[1, "ask"] == pytest.approx(4.1)
+    assert (out.loc[2, "bid"], out.loc[2, "ask"]) == (11.0, 11.0)
+    assert out.loc[3, ["bid", "ask"]].isna().all()
+
+
+def test_liquid_study_opens_on_its_own_snapshot_and_keeps_only_top_names(world, monkeypatch):
+    from market_replay import liquid, walkforward
+    from market_replay.costs import dollar_volume_rank
+    sessions, load, close, volume = world
+    monkeypatch.setattr(liquid, "LIQUID_NAMES", 2)
+    monkeypatch.setattr(walkforward, "MIN_TRAIN", 50)
+    plan = schedule(sessions, {day for day in sessions if day.dayofweek in (0, 2, 4)})
+    ranks = dollar_volume_rank(close, volume)
+    books, counts = liquid.build_liquid(plan, load, close, stock_features(close, volume), ranks, {})
+    for book, frame in books.items():
+        assert (frame["date"] == frame["entry_date"]).all() and (frame["exit_date"] > frame["date"]).all()
+        assert all(ranks.loc[row.date, row.act_symbol] <= 2 for row in frame.itertuples())
+        assert counts[f"{book}: opened"] == len(frame) + counts[f"{book}: expiry not followed"]
+        assert (frame["net_return"] >= -1).all()
+    report = liquid.study_liquid(books)
+    assert set(report["books"]) == {"bought options", "credit spreads"}
