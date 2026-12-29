@@ -309,7 +309,8 @@ def test_liquid_study_opens_on_its_own_snapshot_and_keeps_only_top_names(world, 
     sessions, load, close, volume = world
     monkeypatch.setattr(liquid, "LIQUID_NAMES", 2)
     monkeypatch.setattr(walkforward, "MIN_TRAIN", 50)
-    plan = schedule(sessions, {day for day in sessions if day.dayofweek in (0, 2, 4)})
+    plan = liquid.schedule_fortnights(sessions, {day for day in sessions if day.dayofweek in (0, 2, 4)})
+    assert all(14 <= (end - start).days <= 17 for start, end in plan) and all(a[1] <= b[0] for a, b in zip(plan, plan[1:]))
     ranks = dollar_volume_rank(close, volume)
     books, counts = liquid.build_liquid(plan, load, close, stock_features(close, volume), ranks, {})
     for book, frame in books.items():

@@ -19,7 +19,7 @@ from .costs import bought_return, dollar_volume_rank, spread_return, study
 from .costs import render as render_costs
 from .dataset import FEATURES
 from .experiment import render, run
-from .liquid import build_liquid, study_liquid
+from .liquid import build_liquid, schedule_fortnights, study_liquid
 from .spreads import EXTRA_FEATURES, build_spreads
 from .walkforward import evaluate
 from .walkforward import render as render_training
@@ -99,13 +99,16 @@ def main(argv: list[str] | None = None) -> int:
     stock = stock_features(adjusted, volume)
     if args.study in {"all", "liquid"}:
         ranks = dollar_volume_rank(adjusted, volume)
-        books, liquid_counts = build_liquid(plan, chains, raw, stock, ranks, split_dates, log)
+        fortnights = schedule_fortnights(sessions, set(listed))
+        liquid_chains = Chains(args.options, args.work / "liquid", sorted({day for step in fortnights for day in step}))
+        (args.work / "liquid").mkdir(exist_ok=True)
+        books, liquid_counts = build_liquid(fortnights, liquid_chains, raw, stock, ranks, split_dates, log)
+        print("LIQUID_COUNTS", json.dumps(dict(liquid_counts)), flush=True)
         liquid = study_liquid(books)
         liquid["counts"] = dict(liquid_counts)
         (args.output / "liquid.json").write_text(json.dumps(liquid, indent=2) + "\n", encoding="utf-8")
         (args.output / "liquid.md").write_text(render_costs(liquid), encoding="utf-8")
         print(render_costs(liquid))
-        print("LIQUID_COUNTS", json.dumps(liquid["counts"]))
         print("LIQUID_QUOTED_ONLY", json.dumps(liquid["quoted_only"]))
         print("LIQUID_NAMES", books["bought options"].groupby(books["bought options"]["date"].dt.year)["act_symbol"].nunique().to_dict(),
               books["bought options"]["act_symbol"].value_counts().head(25).to_dict())
