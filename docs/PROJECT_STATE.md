@@ -1,6 +1,6 @@
 # Project state
 
-Updated 2026-12-28. Integration branch: `integration/autonomous-paper-platform`. `main` is untouched.
+Updated 2026-12-29. Integration branch: `integration/autonomous-paper-platform`. `main` is untouched.
 
 ## Audit
 
@@ -26,6 +26,7 @@ Updated 2026-12-28. Integration branch: `integration/autonomous-paper-platform`.
 ## Evidence
 
 - Options replay on observed quotes: [`evidence/options-replay-v3.md`](evidence/options-replay-v1.md)
+- Yearly model training on bought options and credit spreads, not passed: [`evidence/options-training-v1.md`](evidence/options-training-v1.md)
 - Rule validation on 20 stocks: [ADR-0002](adr/0002-risk-policy-and-strategy-validation.md)
 
 ## Not done
