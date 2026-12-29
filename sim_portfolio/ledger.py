@@ -265,6 +265,15 @@ class SimulatedPortfolio:
                     )
         return inserted
 
+    def stored_closes(self) -> dict[str, dict[date, Decimal]]:
+        """Every stored close, by symbol and session."""
+
+        closes: dict[str, dict[date, Decimal]] = {}
+        with self._reading() as connection:
+            for row in connection.execute("SELECT symbol, session_date, close FROM prices"):
+                closes.setdefault(row["symbol"], {})[date.fromisoformat(row["session_date"])] = Decimal(row["close"])
+        return closes
+
     def record_signals(self, portfolio_id: str, signals: list[ForecastSignal]) -> int:
         """Append forecasts. Recording the same signal again does not create a second trade."""
 

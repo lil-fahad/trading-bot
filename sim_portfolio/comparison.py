@@ -62,6 +62,8 @@ class Rule:
 # confidence filter needs a forecast move of 1.4% whenever the band contains the
 # last price, which mutes low-variance models, so ``direction_only`` drops it.
 RULES = (Rule("runner_default", 0.35), Rule("direction_only", 0.0))
+# The PR 24 ensemble has its own rule. Its export sets confidence to 0 unless that rule says long.
+RESEARCH_RULES = (Rule("ensemble_own_rule", 1e-9, 1e-9),)
 
 # ``None`` means the model could not produce a forecast; the date is scored as no position.
 Predictor = Callable[[Sequence[PriceBar], int], "Prediction | None"]

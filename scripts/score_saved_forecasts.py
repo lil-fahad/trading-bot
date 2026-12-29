@@ -37,7 +37,7 @@ from sim_portfolio.comparison import (
 
 STEPS = 5
 PRIMARY = Rule("gain_0.2%", 0.0, 0.002)
-SENSITIVITY = (Rule("any_gain", 0.0, 1e-12), Rule("gain_0.7%", 0.0, 0.007))
+SENSITIVITY = (Rule("any_gain", 0.0, 1e-6), Rule("gain_0.7%", 0.0, 0.007))
 COSTS = {"no costs": (0, 0), "6 bps per side": (1, 5), "12 bps per side": (2, 10)}
 
 

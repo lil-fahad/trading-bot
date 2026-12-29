@@ -12,6 +12,7 @@ import argparse
 import csv
 import hashlib
 import json
+import math
 import os
 import sys
 from concurrent.futures import ProcessPoolExecutor
@@ -30,6 +31,7 @@ from scripts.run_real_market_backtest import validate_session_coverage
 from sim_portfolio import load_prices_csv
 from sim_portfolio.comparison import (
     BASELINES,
+    RESEARCH_RULES,
     RULES,
     Forecast,
     Prediction,
@@ -59,6 +61,7 @@ SYMBOLS = (
     "COST", "WMT", "NFLX", "ORCL", "CRM", "INTC", "SPY", "QQQ", "IWM", "DIA", "TLT", "GLD",
 )
 SAHM_MODELS = {"arima": "arima", "random_forest": "rf", "xgboost": "xgb"}
+RESEARCH_MODEL = "research_ensemble"  # written by scripts/export_research_forecasts.py
 PRETRAINED_MODELS = ("chronos-bolt-tiny", "timesfm-2.5")
 
 
@@ -81,6 +84,8 @@ def sahm_predictor(key: str):
                 raise RuntimeError(f"{key}: {exc.code}: {exc.message}") from None
             return None
         end = body["points"][-1]
+        if not all(math.isfinite(end[name]) and end[name] > 0 for name in ("point", "lower", "upper")):
+            return None  # an ARIMA fit can diverge to a price of zero or infinity
         return Prediction(body["last"], end["point"], end["lower"], end["upper"])
 
     return predict
@@ -147,19 +152,20 @@ def read_forecasts(path: Path):
 
 def evaluate_model(job):
     model, bars, forecasts, end = job
+    rules = RESEARCH_RULES if model == RESEARCH_MODEL else RULES
 
     def run(rule, start, stop, costs=(FEE_BPS, SLIPPAGE_BPS)):
         signals = to_signals(forecasts, rule, horizon=HORIZON, source=model)
         return score(bars, signals, start=start, end=stop,
                      fee_bps=Decimal(costs[0]), slippage_bps=Decimal(costs[1]))
 
-    validation = {rule.name: run(rule, VALIDATION_START, VALIDATION_END).summary for rule in RULES}
+    validation = {rule.name: run(rule, VALIDATION_START, VALIDATION_END).summary for rule in rules}
     chosen = choose_rule(validation)
-    holdout = {rule.name: run(rule, HOLDOUT_START, end) for rule in RULES}
-    rule = next(item for item in RULES if item.name == chosen)
+    holdout = {rule.name: run(rule, HOLDOUT_START, end) for rule in rules}
+    rule = next(item for item in rules if item.name == chosen)
     costs = {label: run(rule, HOLDOUT_START, end, case).summary["total_return"] for label, case in COST_CASES.items()}
     return model, {
-        "failed_forecasts": failed_count(forecasts),
+        "failed_forecasts": None if model == RESEARCH_MODEL else failed_count(forecasts),
         "validation": validation,
         "chosen_rule": chosen,
         "holdout_all_rules": {name: item.summary for name, item in holdout.items()},
@@ -229,7 +235,7 @@ def render(report: dict) -> str:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Costed, held-out model comparison; no live trading.")
     parser.add_argument("--models", nargs="+", default=[*SAHM_MODELS, "chronos-bolt-tiny"],
-                        choices=[*SAHM_MODELS, *PRETRAINED_MODELS])
+                        choices=[*SAHM_MODELS, *PRETRAINED_MODELS, RESEARCH_MODEL])
     parser.add_argument("--symbols", nargs="+", default=list(SYMBOLS))
     parser.add_argument("--sahm-src", type=Path, help="src directory of fahad-sahm-personal-api with PR 9")
     parser.add_argument("--cache-dir", type=Path, default=Path("models/pretrained"))
@@ -248,6 +254,8 @@ def main() -> int:
     for model in [*BASELINES, *args.models]:
         path = args.output / "forecasts" / f"{model}.csv"
         if not path.exists():
+            if model == RESEARCH_MODEL:
+                parser.error("run scripts/export_research_forecasts.py first")
             print(f"Forecasting with {model}...", flush=True)
             jobs = [(model, series, args.cache_dir, args.sahm_src) for series in grouped.values()]
             with ProcessPoolExecutor(args.workers) as pool:
