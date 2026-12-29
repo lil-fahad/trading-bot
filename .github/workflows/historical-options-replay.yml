@@ -40,7 +40,7 @@ jobs:
         run: |
           python -m market_replay --options "$RUNNER_TEMP/archive/options" --stocks "$RUNNER_TEMP/archive/stocks" \
             --work "$RUNNER_TEMP/work" --output artifacts/replay
-          cat artifacts/replay/replay.md >> "$GITHUB_STEP_SUMMARY"
+          cat artifacts/replay/training.md artifacts/replay/replay.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: success()
         with:

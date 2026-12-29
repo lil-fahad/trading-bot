@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import pickle
 import subprocess
 import sys
 from datetime import date
@@ -14,7 +15,11 @@ import pandas as pd
 from sim_portfolio.market import nyse_sessions
 
 from .dataset import adjusted_closes, build, schedule, stock_features
+from .dataset import FEATURES
 from .experiment import render, run
+from .spreads import EXTRA_FEATURES, build_spreads
+from .walkforward import evaluate
+from .walkforward import render as render_training
 
 
 def export(clone: Path, sql: str, target: Path) -> Path:
@@ -87,7 +92,19 @@ def main(argv: list[str] | None = None) -> int:
     raw, adjusted, volume = adjusted_closes(bars, splits)
     log(f"stock table {raw.shape}")
     split_dates = splits.groupby("act_symbol")["ex_date"].apply(list).to_dict()
-    frame, counts = build(plan, chains, raw, stock_features(adjusted, volume), split_dates, log)
+    stock = stock_features(adjusted, volume)
+    frame, counts = build(plan, chains, raw, stock, split_dates, log)
+    chains.months.clear()
+    spreads, spread_counts = build_spreads(plan, chains, raw, stock, split_dates, log)
+    training, models = evaluate({"bought options": (frame, FEATURES), "credit spreads": (spreads, FEATURES + EXTRA_FEATURES)})
+    training["spread_data_quality"] = dict(spread_counts)
+    (args.output / "training.json").write_text(json.dumps(training, indent=2) + "\n", encoding="utf-8")
+    (args.output / "training.md").write_text(render_training(training), encoding="utf-8")
+    # Pickles run code when loaded: open only a file you built yourself.
+    with (args.output / "models.pkl").open("wb") as handle:
+        pickle.dump({"run_id": training["run_id"], "passes": training["passes"], "models": models}, handle)
+    print(render_training(training))
+    print("SPREAD_QUALITY", json.dumps(training["spread_data_quality"]))
     report = run(frame)
     report["data_quality"] = dict(counts)
     report["source"] = "DoltHub post-no-preference/options and /stocks, observed end-of-day quotes"

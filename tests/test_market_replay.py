@@ -171,3 +171,71 @@ def test_interval_and_ranking_are_deterministic():
     assert interval(values) == interval(values)
     frame = pd.DataFrame({"date": DAY, "act_symbol": ["B", "A"], "call_put": "Call", "net_return": [1.0, 0.0]})
     assert cohort_returns(frame, np.array([1.0, 1.0]), top=1).iloc[0] == 0.0
+
+
+def test_spread_sells_the_bid_buys_the_ask_and_closes_the_reverse():
+    from market_replay.spreads import label_spreads, pick_spreads
+    day = [("AAPL", "2026-07-01", 95, "Put", 2.0, 2.1, -0.30, 0.3), ("AAPL", "2026-07-01", 90, "Put", 0.9, 1.0, -0.15, 0.3)]
+    pairs = pick_spreads(chain(day), DAY)
+    assert pairs[["strike", "long_strike", "width", "credit"]].iloc[0].tolist() == [95, 90, 5, 1.0]
+    risk = (5 - 1.0) * 100 + 2.6
+
+    def outcome(rows):
+        return label_spreads(pairs, chain(day), chain(rows)).iloc[0]
+
+    won = outcome([("AAPL", "2026-07-01", 95, "Put", 0.5, 0.6, 0, 0), ("AAPL", "2026-07-01", 90, "Put", 0.1, 0.2, 0, 0)])
+    assert won["net_return"] == pytest.approx(((1.0 - 0.5) * 100 - 2.6) / risk) and won["exit_source"] == "quote"
+    lost = outcome([("AAPL", "2026-07-01", 95, "Put", 30, 31, 0, 0), ("AAPL", "2026-07-01", 90, "Put", 24, 25, 0, 0)])
+    assert lost["net_return"] == -1.0
+    # Short strike deeper in the money than any quote: assume the full loss.
+    gone = outcome([("AAPL", "2026-07-01", 80, "Put", 1, 1.1, 0, 0), ("AAPL", "2026-07-01", 85, "Put", 3, 3.1, 0, 0)])
+    assert gone["net_return"] == -1.0 and gone["exit_source"] == "estimated"
+    assert np.isnan(outcome([("AAPL", "2026-07-17", 95, "Put", 1, 1.1, 0, 0)])["net_return"])
+    assert outcome([("MSFT", "2026-07-01", 95, "Put", 1, 1.1, 0, 0)])["net_return"] == -1.0
+
+
+def test_unquoted_asks_are_never_below_the_curve():
+    from market_replay.spreads import costly_asks
+    from options_desk import black_scholes
+    grid = np.arange(80, 121, 1.0)
+    price = {k: black_scholes("call", 100, k, 0.08, 0.35).price for k in grid}
+    quotes = chain([("AAPL", "2026-07-01", k, "Call", 0, price[k], 0, 0) for k in grid[4:33:4]])
+    wanted = chain([("AAPL", "2026-07-01", k, "Call", 0, 0, 0, 0) for k in grid])
+    estimate = costly_asks(wanted, quotes)
+    known = ~np.isnan(estimate)
+    assert np.isnan(estimate[:4]).all() and known[4:].all()
+    assert (estimate[known] >= np.array([price[k] for k in grid])[known] - 1e-9).all()
+
+
+def test_yearly_training_finds_nothing_in_noise_and_something_when_it_is_there(world):
+    from market_replay import walkforward
+    from market_replay.spreads import EXTRA_FEATURES, build_spreads
+    sessions, load, close, volume = world
+    observed = {day for day in sessions if day.year >= 2025 or day.dayofweek in (0, 2, 4)}
+    spreads, counts = build_spreads(schedule(sessions, observed), load, close, stock_features(close, volume), {})
+    assert len(spreads) + counts["exit_untracked"] == counts["candidates"] - counts["unfilled"]
+    assert spreads["net_return"].min() >= -1.0
+
+    rng = np.random.default_rng(5)
+    days = pd.date_range("2020-01-06", "2026-12-07", freq="W-MON").repeat(60)
+    fake = pd.DataFrame({name: rng.normal(size=len(days)) for name in FEATURES + EXTRA_FEATURES})
+    fake = fake.assign(date=days, exit_date=days + pd.Timedelta(days=8), act_symbol=[f"S{i % 60:02d}" for i in range(len(days))], call_put="Call")
+    noise = fake.assign(net_return=rng.normal(-0.05, 0.4, len(days)))
+    signal = fake.assign(net_return=noise["net_return"] + 0.25 * fake["ret20"])
+    assert not walkforward.evaluate({"noise": (noise, FEATURES)})[0]["passes"]
+    report, models = walkforward.evaluate({"noise": (noise, FEATURES), "signal": (signal, FEATURES)})
+    assert report["passes"] and report["champion"]["book"] == "signal" and set(models["signal"]) == {"ridge", "boosted_trees"}
+
+
+def test_training_never_uses_the_year_it_predicts():
+    from market_replay import walkforward
+    rng = np.random.default_rng(6)
+    days = pd.date_range("2020-01-06", "2023-12-18", freq="W-MON").repeat(40)
+    frame = pd.DataFrame({name: rng.normal(size=len(days)) for name in FEATURES}).assign(
+        date=days, exit_date=days + pd.Timedelta(days=8), act_symbol=[f"S{i % 40:02d}" for i in range(len(days))], call_put="Call",
+        net_return=rng.normal(size=len(days)))
+    changed = frame.copy()
+    changed.loc[changed["exit_date"] >= "2023-01-01", "net_return"] = 9.0
+    first, second = (walkforward.predict_years(data, FEATURES, (2022, 2023))[0] for data in (frame, changed))
+    pd.testing.assert_series_equal(first["score_ridge"], second["score_ridge"])
+    pd.testing.assert_series_equal(first["score_boosted_trees"], second["score_boosted_trees"])
