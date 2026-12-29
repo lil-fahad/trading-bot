@@ -8,6 +8,7 @@ import time
 import uuid
 from pathlib import Path
 
+from .daily_options import status_text
 from .ai_settings import owner_chat_id
 from .market import MarketError, symbol_checked
 from .prediction import HORIZONS, render
@@ -17,7 +18,8 @@ from .options_paper import OptionsPaperError
 TRADE_COMMANDS = {"buy", "sell", "confirm", "cancel", "account", "orders", "order", "pause", "resume",
                   "autoon", "autooff", "autostatus"}
 OPTIONS_COMMANDS = {"optionson", "optionsoff", "optionsstatus", "optionsmodels", "optionpositions", "optiontrades", "optionpnl",
-                    "risk", "replay", "positions", "trades", "pnl", "stop"}
+                    "risk", "replay", "positions", "trades", "pnl", "stop",
+                    "daily", "dailyon", "dailyoff"}
 # Short names. /pause and /resume stay with the stock desk when that is configured.
 OPTIONS_ALIASES = {"positions": "optionpositions", "trades": "optiontrades", "pnl": "optionpnl", "stop": "optionsoff",
                    "pause": "optionsoff", "resume": "optionson"}
@@ -33,6 +35,9 @@ OPTIONS_HELP = """عقود Paper بدون وسيط:
 /optionpositions — المراكز المفتوحة
 /optiontrades — آخر الصفقات المغلقة
 /optionpnl — الربح والخسارة التجريبي
+/dailyon — تشغيل مكتب العقود اليومي (أسعار حقيقية بنهاية اليوم، بلا مفاتيح)
+/daily — حالة المكتب اليومي ومراكزه
+/dailyoff — إيقاف الدخول الجديد فيه
 /risk — حدود المخاطر وحالة التوقف
 /replay — نتيجة الاختبار على أسعار عقود تاريخية حقيقية
 /stop — إيقاف الدخول الجديد مع استمرار إدارة الخروج
@@ -229,6 +234,10 @@ async def options_command(bridge, job) -> str:
         return risk_text(engine.risk_status(), engine.pnl())
     if verb == "replay":
         return replay_text()
+    if verb in {"daily", "dailyon", "dailyoff"}:
+        if verb != "daily":
+            engine.daily.set_running(chat_id, verb == "dailyon")
+        return status_text(engine.daily.status())
     if verb in {"optionson", "optionsoff"}:
         result = engine.set_running(chat_id, verb == "optionson")
         return "محاكاة العقود تعمل — SPY + SPX." if result["running"] else "توقف الدخول في عقود جديدة. المراكز المفتوحة تبقى تحت الإدارة حتى تُغلق."

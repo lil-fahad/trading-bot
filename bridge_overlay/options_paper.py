@@ -27,6 +27,7 @@ from options_desk.manager import (
 from options_desk.pricing import ExecutionModel, black_scholes
 
 from .alpaca_data import AlpacaData, AlpacaDataError
+from .daily_options import DailyOptionsDesk
 from .nyse import NY, is_regular_session, next_session, session_close_at
 
 SYMBOLS = ("SPY", "SPX")
@@ -335,6 +336,8 @@ class OptionsPaperEngine:
         self.feed = feed or feed_from_config(self.config)
         # None means modelled premiums. A position keeps the source it was opened on.
         self.quotes = getattr(self.feed, "option_quotes", None)
+        # Independent once-a-day desk with its own source, positions, and switch.
+        self.daily = DailyOptionsDesk(bridge)
         self._previews: dict[tuple, tuple[float, float]] = {}
         self.model_ensemble = model_ensemble
         self.lock = asyncio.Lock()
@@ -805,6 +808,9 @@ class OptionsPaperEngine:
             return {"action": "cycle", "results": results}
 
     async def run(self):
+        await asyncio.gather(self._run_intraday(), self.daily.run())
+
+    async def _run_intraday(self):
         while not self.bridge.stop.is_set():
             delay = INTERVAL_SECONDS
             try:
@@ -819,6 +825,7 @@ class OptionsPaperEngine:
                 pass
 
     async def close(self):
+        await self.daily.close()
         close = getattr(self.feed, "close", None)
         if close:
             await close()
