@@ -1,5 +1,7 @@
 # options-replay-v3
 
+> **Coverage note, 2026-12-29.** The archive follows expiries about 2, 4, 6, and 8 weeks out, so one-week holds mostly lost names with weekly expiries, which are the most traded ones. These results therefore lean towards less liquid names and overstate the cost of trading large ones. See [`options-liquid-v2.md`](options-liquid-v2.md).
+
 Observed end-of-day quotes: buy at the ask, sell at the bid, with fees. Paper only.
 
 **Champion chosen on 2025: boosted_trees. Passes on 2026: no.**

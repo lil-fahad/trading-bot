@@ -1,5 +1,7 @@
 # options-training-v1
 
+> **Coverage note, 2026-12-29.** The archive follows expiries about 2, 4, 6, and 8 weeks out, so one-week holds mostly lost names with weekly expiries, which are the most traded ones. These results therefore lean towards less liquid names and overstate the cost of trading large ones. See [`options-liquid-v2.md`](options-liquid-v2.md).
+
 Every figure is out of sample: models were refitted each year on earlier years only. Observed quotes, fees included.
 
 **Champion on 2022-2025: trees_only_if_positive on credit spreads. Passes: no.**

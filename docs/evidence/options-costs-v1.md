@@ -46,3 +46,5 @@ Mean return per trade by decision day, out of sample, with 95% intervals. Same t
 | liquid: model expects profit | 0 | 2022-2025 | n/a | n/a | n/a |
 | liquid: model expects profit | 0 | 2026 | n/a | n/a | n/a |
 
+
+The liquid rows hold too few trades to use; see [`options-liquid-v2.md`](options-liquid-v2.md) for why and for the replacement.
